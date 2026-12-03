@@ -1,6 +1,8 @@
+import { reservesTier, wellbeing, wellbeingTier } from './game.js';
+
 const desks = [
   {
-    name: 'Reserves', unit: 'credits', bands: [12, 35], stories: [
+    name: 'Savings', stories: [
       ['Emergency savings run low as schools face delays',
         'With little money set aside and another shock on the horizon, ministers are weighing a loan from other countries. They are also looking at putting off school repairs and spending less on new defence equipment.',
         'At one school, classes are still taking turns to use the only science lab. Students had been told a second lab would open this year.'],
@@ -13,20 +15,20 @@ const desks = [
     ]
   },
   {
-    name: 'Families', unit: 'points', bands: [11, 18], stories: [
-      ['Birth rate falls as families struggle with bills and childcare',
-        'More couples are putting off having children or deciding to have fewer. In one estate, a preschool has closed a class because fewer babies have been born in recent years.',
-        'A parent who works late says that childcare takes up much of her pay. Her family is finding it hard to cover food and electricity too.'],
+    name: 'Families', stories: [
+      ['Families put plans on hold as childcare costs rise',
+        'Childcare is still expensive for some families, especially when parents work late. A few parents say they would like another child and want to wait until they feel more settled.',
+        'A parent in Jurong gives up one evening shift a week. She uses part of her holiday savings to pay for childcare.'],
       ['Some parents find help while others still put family plans on hold',
         'Support has made it easier for some families to pay their bills or find care. Costs and care hours still make life hard for parents who work shifts.',
         'One father says an extra hour of childcare in the evening would let him take a course without asking his parents to cover every class.'],
-      ['Childcare gets easier and more families feel ready for a child',
-        'Families say it is easier to cover everyday costs and find care while they work. In this version of Singapore, more parents who hoped for another child feel able to plan for one.',
+      ['Childcare is easier to find close to home',
+        'Families say it is easier to cover everyday costs and find care while they work. More centres offer hours that suit parents who work shifts.',
         'One couple says a nearby centre with later opening hours has made the biggest difference to their week.']
     ]
   },
   {
-    name: 'Health', unit: 'points', bands: [11, 18], stories: [
+    name: 'Health', stories: [
       ['Long clinic queues push some patients to put off care',
         'Evening appointments have become hard to get. People who cannot leave work early often wait until pain or illness gets worse.',
         'A school cleaner says she waited weeks to have a sore knee checked because she could not afford to miss a shift.'],
@@ -39,7 +41,7 @@ const desks = [
     ]
   },
   {
-    name: 'Jobs', unit: 'points', bands: [11, 18], stories: [
+    name: 'Jobs', stories: [
       ['Workers struggle to find steady jobs as old roles disappear',
         'Some shops have cut shifts and some offices need fewer workers for tasks now done by computers. Courses are full or hard to attend at short notice.',
         'A delivery worker says he can find an odd shift, but never knows how much he will earn the following week.'],
@@ -50,28 +52,16 @@ const desks = [
         'Workers are finding courses linked to real job openings. Some businesses kept people on in hard times and helped them learn new tasks.',
         'A former café worker now trains new staff to use the café’s ordering system and help customers who get stuck.']
     ]
-  },
-  {
-    name: 'Community', unit: 'points', bands: [10, 15], stories: [
-      ['Neighbourhood volunteers struggle to meet rising demand for help',
-        'Food cupboards are emptying faster and some community activities have closed. It is harder for neighbours to get to know each other or hear who needs help.',
-        'A volunteer says more seniors are calling for someone to walk with them to an appointment, but the group has too few people to cover every call.'],
-      ['Neighbourhood help grows, but depends on where people live',
-        'Some estates have regular activities and neighbours who check in. Other estates have fewer volunteers and less help within walking distance.',
-        'Two friends of the same age live a few bus stops apart, but only one has somewhere nearby to spend an afternoon with others.'],
-      ['Neighbours build stronger support networks close to home',
-        'Shops, volunteers and local groups are finding it easier to keep services going. Older residents and families have more places nearby to meet and get help.',
-        'At one centre, students help seniors use their phones after school and hear how the estate has changed over the years.']
-    ]
   }
 ];
 
 export function makeEdition(result) {
-  const values = [result.savings, result.scores[2], result.scores[0], result.scores[1], result.scores[3]];
-  return desks.map(({ name, unit, bands, stories }, index) => {
+  const values = [result.savings, result.scores[2], result.scores[0], result.scores[1]];
+  return desks.map(({ name, stories }, index) => {
     const value = values[index];
-    const tier = value < bands[0] ? 0 : value < bands[1] ? 1 : 2;
+    const tier = index === 0 ? reservesTier(value) : wellbeingTier(value);
+    const label = index === 0 ? `${value} ${value === 1 ? 'coin' : 'coins'}` : wellbeing[tier];
     const [headline, lead, detail] = stories[tier];
-    return { name, unit, value, tier, headline, lead, detail };
+    return { name, label, tier, headline, lead, detail };
   }).sort((a, b) => a.tier - b.tier);
 }

@@ -1,102 +1,160 @@
-import { cycles, indicators, recordedOption } from './scenarios.js';
+export const storageKey = 'budget-room.student.v3';
+export const moneyIn = 30;
+export const mustPay = 20;
+export const allowance = moneyIn - mustPay;
+export const prices = [0, 3, 6];
+export const helpLevels = ['No extra help', 'Some help', 'Full help'];
+export const needs = [
+  { id: 'health', name: 'Health', icon: '✚' },
+  { id: 'jobs', name: 'Jobs', icon: '▤' },
+  { id: 'families', name: 'Families', icon: '♥' }
+];
+export const wellbeing = ['Struggling', 'Coping', 'Doing well'];
+export const wellbeingTier = score => score < 8 ? 0 : score < 14 ? 1 : 2;
+export const reservesTier = savings => savings < 4 ? 0 : savings < 12 ? 1 : 2;
+export const yearsPerRound = 4;
+export const roundCount = 5;
+export const surprise = { round: 2, cost: 4 };
+const openingSavings = 0;
+const reliefChanges = [-2, 1, 3];
+const stages = ['scenario', 'plan', 'shock', 'adjust', 'story', 'budget', 'review', 'news'];
 
-export const storageKey = 'budget-room.class.v1';
-export const opening = { savings: 32, scores: indicators.map(() => 10) };
+const newRound = () => ({ plan: null, cut: null });
+export const indexOfRound = state => state.rounds.length - 1;
+export const currentRound = state => state.rounds.at(-1);
+export const planCost = levels => levels.reduce((total, level) => total + prices[level], 0);
+export const tradeoffSentence = line => `I’m choosing ${line[0]}, so I’m giving up ${line[1]} because ${line[2]}.`;
+export const yearsFor = index => `Years ${index * yearsPerRound + 1}–${(index + 1) * yearsPerRound}`;
 
-export function newGame(names) {
-  return {
-    cycle: 0,
-    stage: 'scenario',
-    finished: false,
-    active: 0,
-    groups: names.map((name, index) => ({ name: name.trim() || `Group ${index + 1}`, history: [] }))
-  };
+export function newGame() {
+  return { rounds: [newRound()], stage: 'scenario' };
 }
 
-export const choiceFor = (state, group) => state.groups[group].history[state.cycle];
-export const readyCount = state => state.groups.filter(group => group.history[state.cycle]?.revealed).length;
-export const readyToAdvance = state => readyCount(state) === state.groups.length;
-export const years = index => `Years ${index * 5 + 1}–${index * 5 + 5}`;
-
-export function startDecisions(state) {
-  if (state.stage !== 'scenario' || state.finished) return false;
-  state.stage = 'turns';
-  return true;
+function validLevels(levels) {
+  return Array.isArray(levels) && levels.length === needs.length &&
+    levels.every(level => Number.isInteger(level) && level >= 0 && level < prices.length);
 }
 
-export function lockChoice(state, index, policy, reason = '') {
-  const group = state.groups[index];
-  const option = cycles[state.cycle]?.options.find(item => item.id === policy);
-  if (state.finished || state.stage !== 'turns' || !group || !option || group.history.length !== state.cycle) return false;
-  group.history.push({ policy, reason: reason.trim().slice(0, 160), revealed: false });
-  return true;
+function validLine(line) {
+  return Array.isArray(line) && line.length === 3 &&
+    line.every(part => typeof part === 'string' && part.trim() && part.length <= 100);
 }
 
-export function revealBudget(state, index) {
-  const choice = state.groups[index]?.history[state.cycle];
-  if (state.finished || state.stage !== 'turns' || !choice || choice.revealed) return false;
-  choice.revealed = true;
-  return true;
+function validPlan(input, limit) {
+  return input && validLevels(input.levels) && planCost(input.levels) <= limit && validLine(input.line);
 }
 
-export function reviewCycle(state) {
-  if (state.stage !== 'turns' || state.finished || !readyToAdvance(state)) return false;
-  state.stage = 'review';
-  return true;
+function copyPlan(input) {
+  return { levels: [...input.levels], line: input.line.map(part => part.trim()) };
 }
 
-export function advance(state) {
-  if (state.finished || state.stage !== 'review' || !readyToAdvance(state)) return false;
-  if (state.cycle === cycles.length - 1) {
-    state.finished = true;
-    state.stage = 'news';
-  } else {
-    state.cycle++;
-    state.active = 0;
-    state.stage = 'scenario';
-  }
-  return true;
+function billFor(index, start) {
+  const bill = index === surprise.round ? surprise.cost : 0;
+  const fromSavings = Math.min(start, bill);
+  const fromAllowance = bill - fromSavings;
+  return { fromSavings, fromAllowance, limit: allowance - fromAllowance };
 }
 
-export function results(group, through = cycles.length - 1) {
-  const ledger = [];
-  let savings = opening.savings;
-  let scores = [...opening.scores];
-  for (const [index, choice] of group.history.entries()) {
-    if (!choice.revealed || index > through) break;
-    const cycle = cycles[index];
-    const option = recordedOption(cycle, choice.policy);
-    const change = cycle.revenue - cycle.services - option.cost;
+export function budgetHistory(state, through = indexOfRound(state)) {
+  let savings = openingSavings;
+  let scores = needs.map(() => 10);
+  const history = [];
+  for (const [index, round] of state.rounds.entries()) {
+    if (index > through || !round.plan) break;
+    const rules = billFor(index, savings);
+    const final = round.cut ?? round.plan;
+    const spent = planCost(final.levels);
+    if (spent > rules.limit) break;
+    const kept = rules.limit - spent;
     const start = savings;
-    savings += change;
-    scores = scores.map((score, i) => score + option.impact[i]);
-    ledger.push({ index, choice, option, start, change, savings, scores });
+    savings = start - rules.fromSavings + kept;
+    scores = scores.map((score, i) => score + reliefChanges[final.levels[i]]);
+    history.push({ index, final, spent, kept, start, savings, scores, ...rules });
   }
-  return ledger;
+  return history;
+}
+
+export function pastSavings(state) {
+  return budgetHistory(state, indexOfRound(state) - 1).at(-1)?.savings ?? openingSavings;
+}
+
+export function budgetRules(state) {
+  return billFor(indexOfRound(state), pastSavings(state));
+}
+
+function requiresCut(state) {
+  return planCost(currentRound(state).plan.levels) > budgetRules(state).limit;
+}
+
+function validCut(cut, initial, limit) {
+  return validPlan(cut, limit) && cut.levels.every((level, i) => level <= initial.levels[i]);
+}
+
+export function startPlan(state) {
+  if (state.stage !== 'scenario') return false;
+  state.stage = 'plan';
+  return true;
+}
+
+export function lockPlan(state, input) {
+  if (state.stage !== 'plan' || !validPlan(input, allowance)) return false;
+  currentRound(state).plan = copyPlan(input);
+  state.stage = indexOfRound(state) === surprise.round ? 'shock' : 'story';
+  return true;
+}
+
+export function paySurprise(state) {
+  if (state.stage !== 'shock') return false;
+  state.stage = requiresCut(state) ? 'adjust' : 'story';
+  return true;
+}
+
+export function lockCut(state, input) {
+  if (state.stage !== 'adjust' || !requiresCut(state)) return false;
+  const round = currentRound(state);
+  if (!validCut(input, round.plan, budgetRules(state).limit)) return false;
+  round.cut = copyPlan(input);
+  state.stage = 'story';
+  return true;
+}
+
+export function nextRound(state) {
+  if (state.stage !== 'review' || state.rounds.length >= roundCount) return false;
+  state.rounds.push(newRound());
+  state.stage = 'scenario';
+  return true;
+}
+
+export function finishGame(state) {
+  if (state.stage !== 'review' || state.rounds.length !== roundCount) return false;
+  state.stage = 'news';
+  return true;
 }
 
 export function restore(serialized) {
   try {
     const state = JSON.parse(serialized);
-    if (!state || !Number.isInteger(state.cycle) || state.cycle < 0 || state.cycle >= cycles.length ||
-        !Array.isArray(state.groups) || state.groups.length < 2 || state.groups.length > 8 ||
-        !Number.isInteger(state.active) || state.active < 0 || state.active >= state.groups.length ||
-        typeof state.finished !== 'boolean') return null;
-    const validGroups = state.groups.every(group => typeof group?.name === 'string' && group.name.trim() &&
-      group.name.length <= 24 && Array.isArray(group.history) && group.history.length >= state.cycle &&
-      group.history.length <= state.cycle + 1 && group.history.every((choice, index) =>
-        Boolean(choice && recordedOption(cycles[index], choice.policy)) &&
-        typeof choice.reason === 'string' && choice.reason.length <= 160 &&
-        typeof choice.revealed === 'boolean' && (index === state.cycle || choice.revealed)));
-    if (!validGroups || (state.finished && (state.cycle !== cycles.length - 1 || !readyToAdvance(state)))) return null;
-
-    if (state.stage === undefined) {
-      state.stage = state.finished ? 'news' : state.groups.some(group => group.history.length > state.cycle) ? 'turns' : 'scenario';
+    if (!state || !stages.includes(state.stage) || !Array.isArray(state.rounds) ||
+        state.rounds.length < 1 || state.rounds.length > roundCount) return null;
+    const current = indexOfRound(state);
+    const editing = ['scenario', 'plan'].includes(state.stage);
+    for (const [index, round] of state.rounds.entries()) {
+      const isCurrent = index === current;
+      if (!round || !Object.hasOwn(round, 'plan') || !Object.hasOwn(round, 'cut')) return null;
+      if (isCurrent && editing) {
+        if (round.plan !== null || round.cut !== null) return null;
+        continue;
+      }
+      if (!validPlan(round.plan, allowance)) return null;
+      const { limit } = billFor(index, budgetHistory(state, index - 1).at(-1)?.savings ?? openingSavings);
+      const short = planCost(round.plan.levels) > limit;
+      const beforeCut = isCurrent && ['shock', 'adjust'].includes(state.stage);
+      if (round.cut !== null && (beforeCut || !short || !validCut(round.cut, round.plan, limit))) return null;
+      if (short && round.cut === null && !beforeCut) return null;
     }
-    if (!['scenario', 'turns', 'review', 'news'].includes(state.stage) ||
-        (state.stage === 'news') !== state.finished ||
-        (state.stage === 'review' && !readyToAdvance(state)) ||
-        (state.stage === 'scenario' && state.groups.some(group => group.history.length > state.cycle))) return null;
+    if ((['shock', 'adjust'].includes(state.stage) && current !== surprise.round) ||
+        (state.stage === 'adjust' && !requiresCut(state)) ||
+        (state.stage === 'news' && state.rounds.length !== roundCount)) return null;
     return state;
   } catch {
     return null;

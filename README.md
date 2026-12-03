@@ -1,6 +1,6 @@
 # The Budget Room
 
-A Singapore-inspired government budget simulation for a shared classroom screen. Groups make four budget decisions over 20 game years, read the consequences of each choice and compare their final newspaper editions.
+A Singapore-inspired budgeting game for individual classroom play. Each student makes budget choices across five four-year scenarios, reviews their trade-offs and reads a personal Singapore After 20 Years newspaper.
 
 ## Run locally
 
@@ -8,6 +8,4 @@ Serve the static files with `python3 -m http.server 8000 --directory docs` and o
 
 ## GitHub Pages
 
-The site is ready for branch-based publishing from `main` and `/docs`. In the repository settings, choose **Pages**, then **Deploy from a branch** and select that branch and folder. GitHub Pages access is configured separately from repository visibility. Private Pages publishing requires GitHub Enterprise Cloud.
-
-Game progress is stored in the browser. Progress from the original site stays on its original web address.
+The site publishes from the `/docs` folder on the `main` branch. Students can resume their own games in the browser where they started. The individual edition uses a new save to keep its five-round format separate from earlier games.

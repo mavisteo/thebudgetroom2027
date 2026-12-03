@@ -1,25 +1,25 @@
-import { cycles, indicators, recordedOption } from './scenarios.js';
-import { makeEdition } from './news.js';
 import {
-  storageKey, newGame, choiceFor, readyCount, readyToAdvance, years,
-  startDecisions, lockChoice, revealBudget, reviewCycle, advance, results, restore
+  storageKey, moneyIn, mustPay, allowance, prices, helpLevels, needs, wellbeing, wellbeingTier,
+  yearsFor, yearsPerRound, roundCount, surprise, indexOfRound, currentRound, planCost, tradeoffSentence,
+  newGame, pastSavings, budgetHistory, budgetRules, startPlan, lockPlan, paySurprise, lockCut, nextRound,
+  finishGame, restore
 } from './game.js';
+import { rounds, roundStories } from './scenarios.js';
+import { makeEdition } from './news.js';
+import { teacherGuide, coinMat, roundPrompts, reflectionQuestions } from './guide.js';
 
 const main = document.querySelector('#main');
-const pageNames = ['rules', 'setup', 'play', 'scenario', 'compare'];
+const pages = ['rules', 'practice', 'play', 'history', 'guide', 'mat'];
+const practiceItems = [['Snack', 3], ['Drink', 2], ['Gift for a friend', 6], ['Save for a game', 5]];
+const practiceChoices = new Set();
+const drafts = new Map();
 let storageIssue = false;
 let state = load();
-let groupNames = ['', '', ''];
-let compareCycle = null;
-let editionGroup = 0;
-let draft = {};
 let view = route();
 
 function route() {
-  const hash = location.hash.slice(1);
-  if (pageNames.includes(hash)) return hash;
-  if (hash === 'guide') return 'rules';
-  return state ? 'play' : 'rules';
+  const name = location.hash.slice(1);
+  return pages.includes(name) ? name : state ? 'play' : 'rules';
 }
 
 function load() {
@@ -44,14 +44,18 @@ function save() {
 const escape = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[char]));
-const sign = value => value === 0 ? '0' : value > 0 ? `+${value}` : `−${Math.abs(value)}`;
-const theme = index => ['health', 'jobs', 'families', 'community', 'save'][index % 5];
-const groupMark = index => `<span class="group-mark tone-${theme(index)}" aria-hidden="true">${'ABCDEFGH'[index]}</span>`;
-const badge = option => `<span class="priority tone-${option.color}">${option.label}</span>`;
-const arrow = '<span aria-hidden="true">→</span>';
-const link = (label, name, kind = 'secondary') => `<a class="button ${kind}" href="#${name}" data-view="${name}">${label}</a>`;
-const action = (label, name, kind = 'primary') => `<button type="button" class="button ${kind}" data-action="${name}">${label}</button>`;
-const turnNo = () => `Cycle ${state.cycle + 1} of ${cycles.length} · ${years(state.cycle)}`;
+const coins = count => `${count} ${count === 1 ? 'coin' : 'coins'}`;
+const button = (label, action, kind = 'primary') =>
+  `<button class="button ${kind}" type="button" data-action="${action}">${label}</button>`;
+const link = (label, name, kind = 'secondary') =>
+  `<a class="button ${kind}" href="#${name}" data-view="${name}">${label}</a>`;
+const heading = text => `<h1 tabindex="-1">${text}</h1>`;
+const bottom = controls => `<div class="screen-actions">${controls}</div>`;
+const frame = content => `<section class="wrap panel flow-panel game-screen">${content}</section>`;
+const list = items => items.map(text => `<li>${text}</li>`).join('');
+const roundTitle = () => `Round ${state.rounds.length} of ${roundCount} · ${yearsFor(indexOfRound(state))}`;
+const scenario = () => rounds[indexOfRound(state)];
+const dollars = value => `$${value}`;
 
 function go(name) {
   if (location.hash !== `#${name}`) history.pushState(null, '', `#${name}`);
@@ -59,341 +63,335 @@ function go(name) {
   render(true);
 }
 
-function render(focusHeading = false) {
-  for (const nav of document.querySelectorAll('header nav [data-view]')) {
-    const name = nav.dataset.view;
-    nav.hidden = (name === 'play' && !state) ||
-      (name === 'compare' && (!state || (state.cycle === 0 && readyCount(state) === 0)));
-    if (name === view || (view === 'scenario' && name === 'play')) nav.setAttribute('aria-current', 'page');
-    else nav.removeAttribute('aria-current');
-  }
-  const page = {
-    rules, setup: () => state ? play() : setup(),
-    play: () => state ? play() : rules(),
-    scenario: () => state && !state.finished ? scenario() : state ? newspaper() : rules(),
-    compare: () => state ? compare() : rules()
-  }[view];
-  main.innerHTML = `${storageIssue ? '<p class="wrap storage-status" role="status">This browser could not save the game. Leave this tab open to keep your progress.</p>' : ''}${page()}`;
-  const playNav = document.querySelector('header nav [data-view="play"]');
-  playNav.textContent = state?.finished ? 'Newspaper' : 'Game';
-  if (focusHeading) {
-    window.scrollTo({ top: 0, behavior: 'instant' });
+function render(focus = false) {
+  document.querySelectorAll('header nav [data-view]').forEach(item => {
+    const name = item.dataset.view;
+    item.hidden = (name === 'play' && !state) || (name === 'history' && latestVisibleRound() < 0);
+    if (name === view) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  });
+  const page = { rules, practice, play, history: historyPage, guide: teacherGuide, mat: coinMat }[view];
+  const notice = storageIssue ? '<p class="wrap storage-status" role="status">This browser could not save your game. Keep this tab open to keep playing.</p>' : '';
+  main.innerHTML = notice + page();
+  if (focus) {
+    window.scrollTo(0, 0);
     main.querySelector('h1')?.focus({ preventScroll: true });
   }
 }
 
+function commit() {
+  save();
+  render(true);
+}
+
 function rules() {
+  const label = state ? 'Return to the game' : 'Start the practice';
   return `<div class="wrap">
     <section class="intro">
       <div class="intro-copy">
-        <p class="eyebrow"><span class="signal"></span> HOW TO PLAY</p>
         <h1 tabindex="-1">The Budget Room<span class="hero-dot">.</span></h1>
-        <p class="intro-deck">Your group runs Singapore for 20 game years. What will you spend on today? What will you save for tomorrow?</p>
+        <p class="intro-deck"><strong>You can’t pay for everything.</strong> Decide what matters most.</p>
       </div>
       <div class="intro-image" aria-hidden="true"></div>
     </section>
-    <section class="panel rules-panel" aria-labelledby="rules-heading">
-      <h2 id="rules-heading">The rules</h2>
+    <section class="panel flow-panel rules-panel">
+      <h2>How to play</h2>
       <ol class="rules-list">
-        <li><strong>Read the situation together.</strong> Each round covers five game years.</li>
-        <li><strong>Choose one policy per group.</strong> Help patients, protect jobs, support families or save more for later.</li>
-        <li><strong>Read your story, then open your budget.</strong> See who got help and what the choice did to your savings and scores.</li>
-        <li><strong>Read your group’s newspaper after four rounds.</strong> Compare the Singapore each group ended up with.</li>
+        <li>Play on your own. Read a new problem in each of the five four-year rounds.</li>
+        <li>You have ${allowance} coins to share across health, jobs and families. Choose how much to give each one.</li>
+        <li>Record what you chose, what you gave up and why.</li>
+        <li>Read your stories, then check your budget. Keep unused coins as savings. After round five, read your newspaper.</li>
       </ol>
-      ${link(state ? `Return to the game ${arrow}` : `Set up your groups ${arrow}`, state ? 'play' : 'setup', 'primary')}
-      <p class="footnote">Use one shared screen. Your savings (also called reserves) and scores carry over between rounds. This browser saves your progress.</p>
-      ${state ? `<div class="action-row">${action('Start a new game', 'reset', 'secondary')}</div>` : ''}
+      <dl class="terms">
+        <div><dt>Budget</dt><dd>A plan for money coming in, money going out and money kept for later.</dd></div>
+        <div><dt>Scarcity</dt><dd>There is not enough to pay for everything we want.</dd></div>
+        <div><dt>Trade-off</dt><dd>To get more of one thing, we give up some of another.</dd></div>
+      </dl>
+      ${bottom(link(label, state ? 'play' : 'practice', 'primary') +
+        (state ? button('Start a new game', 'reset', 'text-button') : ''))}
     </section>
   </div>`;
 }
 
-function setup() {
-  return `<section class="wrap narrow panel flow-panel">
-    <h1 tabindex="-1">Set up your groups</h1>
-    <p class="deck">Choose two to eight groups. Group names are optional.</p>
-    <form data-form="setup">
-      <div class="count-row">
-        <span id="count-label">Number of groups</span>
-        <div class="stepper" role="group" aria-labelledby="count-label">
-          <button type="button" data-action="less" aria-label="Remove a group" ${groupNames.length <= 2 ? 'disabled' : ''}>−</button>
-          <output aria-live="polite">${groupNames.length}</output>
-          <button type="button" data-action="more" aria-label="Add a group" ${groupNames.length >= 8 ? 'disabled' : ''}>+</button>
-        </div>
-      </div>
-      <div class="name-grid">${groupNames.map((name, index) => `<label class="name-field">${groupMark(index)}
-        <span class="sr-only">Group ${index + 1} name</span>
-        <input type="text" maxlength="24" autocomplete="off" name="group-${index}" placeholder="Group ${index + 1}" value="${escape(name)}">
-      </label>`).join('')}</div>
-      <div class="action-row"><button class="button primary" type="submit">Read the first scenario ${arrow}</button>
-        ${link('Back to rules', 'rules', 'text-button')}</div>
-    </form>
-  </section>`;
+function practiceSpent() {
+  return [...practiceChoices].reduce((total, i) => total + practiceItems[i][1], 0);
+}
+
+function practice() {
+  const left = 10 - practiceSpent();
+  return frame(`<p class="light-kicker">3-minute practice</p>
+    ${heading('Plan a school week')}
+    <p class="deck">You have $10 in pocket money. Your budget plans what you take in, spend and set aside.</p>
+    <p class="practice-total" id="practice-total" role="status">${dollars(left)} left to plan</p>
+    <div class="practice-grid">${practiceItems.map(([name, cost], i) =>
+      `<button type="button" class="practice-choice" data-action="practice-pick" data-index="${i}"
+        aria-pressed="${practiceChoices.has(i)}"><span>${name}</span><strong>${dollars(cost)}</strong></button>`).join('')}</div>
+    <p class="feedback" id="practice-message" role="status">All four choices cost $16. What will you give up?</p>
+    <p class="practice-bridge">The government has the same problem, only bigger.</p>
+    ${bottom(state ? link('Return to the game', 'play', 'primary') : button('Start my game', 'start-game'))}`);
 }
 
 function play() {
-  return { scenario, turns: turn, review: roundSummary, news: newspaper }[state.stage]();
+  if (!state) return rules();
+  return { scenario: scenarioPage, plan: decision, shock: surprisePage,
+    adjust: decision, story: storiesPage, budget: budgetPage, review, news: newspaper }[state.stage]();
 }
 
-function scenario() {
-  const cycle = cycles[state.cycle];
-  return `<section class="wrap narrow panel flow-panel scenario-page">
-    <p class="light-kicker">${turnNo()}</p>
-    <h1 tabindex="-1">${cycle.title}</h1>
-    <p class="scenario-copy">${cycle.context}</p>
-    <p class="scenario-question">${cycle.question}</p>
-    ${action(`Make group decisions ${arrow}`, 'read')}
-    <details class="detail-box scenario-source"><summary>What happened in Singapore?</summary>
-      <p>${cycle.history}</p>
-      <p class="source-links">${cycle.sources.map(([label, url]) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label} <span aria-hidden="true">↗</span></a>`).join('')}</p>
+function scenarioPage() {
+  const { title, context, question, history: background, sources } = scenario();
+  return frame(`<p class="light-kicker">${roundTitle()}</p>
+    ${heading(title)}
+    <p class="scenario-copy">${context}</p>
+    <p class="scenario-question">${question}</p>
+    <details class="detail-box"><summary>What happened in Singapore?</summary>
+      <p>${background}</p><p class="source-links">${sources.map(([label, url]) =>
+        `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`).join('')}</p>
     </details>
-  </section>`;
+    ${bottom(button('Open the budget choices', 'start-plan'))}`);
 }
 
-function groupSelector(id, index, includeStatus = false) {
-  return `<label class="selector" for="${id}">Group
-    <select id="${id}">${state.groups.map((group, i) => {
-      const choice = includeStatus && choiceFor(state, i);
-      return `<option value="${i}" ${i === index ? 'selected' : ''}>${escape(group.name)}${choice ? choice.revealed ? ' · Done' : ' · Story ready' : ''}</option>`;
-    }).join('')}</select></label>`;
+function draftForRound() {
+  const cut = state.stage === 'adjust';
+  const key = `${indexOfRound(state)}-${cut}`;
+  if (!drafts.has(key)) {
+    const prior = currentRound(state).plan;
+    drafts.set(key, {
+      levels: prior ? [...prior.levels] : [0, 0, 0],
+      line: ['', '', '']
+    });
+  }
+  return drafts.get(key);
 }
 
-function turn() {
-  const cycle = cycles[state.cycle];
-  const group = state.groups[state.active];
-  const choice = choiceFor(state, state.active);
-  const option = choice && recordedOption(cycle, choice.policy);
-  return `<div class="wrap narrow">
-    <div class="turn-strip">
-      <div><p class="light-kicker">${turnNo()}</p><p class="footnote">${readyCount(state)} of ${state.groups.length} groups finished this round</p></div>
-      ${groupSelector('active-group', state.active, true)}
-    </div>
-    <section class="panel flow-panel turn-panel">
-      <p class="turn-group">${groupMark(state.active)} <strong>${escape(group.name)}</strong></p>
-      ${!choice ? decision(cycle) : choice.revealed ? budget(group, cycle, option, choice) : story(option)}
-    </section>
+function coinRow(left) {
+  return Array.from({ length: allowance }, (_, i) => `<span class="coin-dot${i < left ? ' filled' : ''}"></span>`).join('');
+}
+
+function moneyBanner(left, note) {
+  return `<div class="money-banner">
+    <div><span class="money-label">Coins left to share</span><strong id="coins-left" aria-live="polite">${left < 0 ? `Over by ${coins(-left)}` : coins(left)}</strong></div>
+    <div class="coin-row" id="coin-row" aria-hidden="true">${coinRow(left)}</div>
+    <p><span>${moneyIn} in</span><span>−${mustPay} must pay</span>${note}</p>
   </div>`;
 }
 
-function decision(cycle) {
-  const current = draft[state.active] ?? {};
-  return `<h1 tabindex="-1">Choose one policy</h1>
-    <p class="deck">${cycle.question}</p>
-    <form data-form="decision">
-      <fieldset class="policy-list"><legend class="sr-only">Choose one policy</legend>
-        ${cycle.options.map(option => `<label class="policy-card tone-${option.color}">
-          <input name="policy" type="radio" value="${option.id}" ${current.policy === option.id ? 'checked' : ''}>
-          <span class="policy-icon" aria-hidden="true">${option.glyph}</span>
-          <span class="policy-copy"><span class="policy-kicker">${option.letter} · ${option.label}</span>
-            <strong>${option.title}</strong><span class="policy-description">${option.policy}</span></span>
-          <span class="radio-mark" aria-hidden="true"></span>
-        </label>`).join('')}
+function decision() {
+  const adjusting = state.stage === 'adjust';
+  const { levels, line } = draftForRound();
+  const pricesAfterBill = budgetRules(state);
+  const limit = adjusting ? pricesAfterBill.limit : allowance;
+  const left = limit - planCost(levels);
+  const current = scenario();
+  const introduced = adjusting ? `<p class="alert-panel">You need ${coins(pricesAfterBill.fromAllowance)} from this round for the repair. Give less help in at least one area to fit the smaller budget.</p>` : '';
+  const labels = ['I’m choosing', 'so I’m giving up', 'because'];
+  const placeholders = ['more clinic appointments', 'extra help with bills', 'the clinic queue is long'];
+  return frame(`<p class="light-kicker">${roundTitle()}</p>
+    ${heading(adjusting ? 'Make room for the bill' : 'Share your coins')}
+    <form data-form="plan" data-limit="${limit}">
+      ${moneyBanner(left, (adjusting ? `<span>−${pricesAfterBill.fromAllowance} repair</span>` : '') +
+        `<span><b>${pastSavings(state)}</b> ${adjusting ? 'saved before repairs' : 'already saved'}</span>`)}
+      ${introduced}
+      <p class="decision-problem"><strong>${current.title}.</strong> ${current.question}</p>
+      <div class="allocation">${needs.map((need, i) => `
+        <fieldset class="allocation-row tone-${need.id}">
+          <legend class="sr-only">${need.name}</legend>
+          <div class="need-label"><span class="need-icon" aria-hidden="true">${need.icon}</span><div>
+            <strong>${need.name}</strong><span>${current.help[i][0]}</span>
+          </div></div>
+          <div class="level-options">${prices.map((price, level) => `
+            <button type="button" class="level-button" data-action="allocate" data-need="${i}" data-level="${level}"
+              aria-label="${need.name}: ${helpLevels[level]}, ${coins(price)}"
+              aria-pressed="${levels[i] === level}"
+              ${adjusting && level > currentRound(state).plan.levels[i] ? 'disabled' : ''}>
+              <span>${level === 0 ? 'None' : level === 1 ? 'Some' : 'Full'}</span><strong>${price}</strong>
+            </button>`).join('')}</div>
+        </fieldset>`).join('')}</div>
+      <p class="allocation-note" id="allocation-note" role="status">${budgetMessage(left, adjusting)}</p>
+      <fieldset class="sentence">
+        <legend>Record your trade-off</legend>
+        <div>${labels.map((label, i) => `<label>${label}
+          <input name="line-${i}" data-line="${i}" maxlength="100" required value="${escape(line[i])}"
+            placeholder="e.g. ${placeholders[i]}">
+        </label>`).join('')}</div>
       </fieldset>
-      <label for="reason" class="reason-label">Why did your group choose this? <span>Optional</span></label>
-      <input class="reason-input" id="reason" name="reason" maxlength="160" autocomplete="off" value="${escape(current.reason ?? '')}" placeholder="We chose this because …">
-      <div class="action-row">
-        <button class="button primary" type="submit" ${current.policy ? '' : 'disabled'}>Lock choice and read story ${arrow}</button>
-        ${link('Read the scenario again', 'scenario', 'text-button')}
-      </div>
-    </form>`;
+      ${bottom(`<button class="button primary" id="lock-plan" ${left < 0 ? 'disabled' : ''}>${adjusting ? 'Lock the revised budget' : 'Lock my budget'}</button>`)}
+    </form>`);
 }
 
-function outcomeCopy(summary, vignette) {
-  return `${summary ? `<p>${escape(summary)}</p>` : ''}
-    <p class="outcome-vignette">${escape(vignette)}</p>`;
+function budgetMessage(left, adjusting) {
+  if (left < 0) return `Cut ${coins(-left)} to bring the budget back within the limit.`;
+  if (left === 0) return 'Scarcity: the coins are used up. To give more help in one area, choose less in another.';
+  if (left < prices[1]) return `You will save ${coins(left)}. Scarcity: you need at least ${prices[1]} coins to add help.`;
+  if (adjusting) return `After the repair bill, you will save ${coins(left)}.`;
+  return `You will save ${coins(left)}. Giving full help to all three needs would cost ${prices.at(-1) * needs.length} coins.`;
 }
 
-function outcomeSections(option) {
-  return `<section class="story-box"><h2>What the policy changed</h2>
-    ${outcomeCopy(option.summary, option.story)}
-  </section>
-  <section class="tradeoff-box"><h2>Who still needs help?</h2>
-    ${outcomeCopy(option.tradeoff, option.tradeoffStory)}
-  </section>`;
+function surprisePage() {
+  const { fromSavings, fromAllowance } = budgetRules(state);
+  return frame(`<p class="light-kicker">${roundTitle()} · Surprise bill</p>
+    ${heading('Heavy rain floods a road')}
+    <p class="scenario-copy">The government must pay ${coins(surprise.cost)} to fix the road. Use savings first. If you are short, use some of this round’s coins.</p>
+    <p class="alert-panel"><strong>${coins(fromSavings)} from savings${fromAllowance ? ` · ${coins(fromAllowance)} from this round` : ''}</strong></p>
+    ${bottom(button('Pay the repair bill', 'pay-surprise'))}`);
 }
 
-function story(option) {
-  return `<h1 tabindex="-1">Five years later</h1>
-    <p class="deck">${option.title}</p>
-    ${outcomeSections(option)}
-    <div class="action-row">${action(`Open the budget ${arrow}`, 'reveal')}</div>`;
-}
-
-function budget(group, cycle, option, choice) {
-  const result = results(group).at(-1);
-  const other = state.groups.findIndex((_, i) => !choiceFor(state, i)?.revealed);
-  return `<h1 tabindex="-1">Your budget after five years</h1>
-    <p class="deck">${option.title}</p>
-    <div class="budget-grid">
-      <div class="savings-card">
-        <span>Saved for later</span><strong>${result.savings} <span>credits</span></strong>
-        <p>${result.change >= 0 ? `${result.change} credits added to savings` : `${Math.abs(result.change)} credits used from savings`}</p>
-      </div>
-      ${budgetBreakdown(result, cycle, option)}
+function storiesPage() {
+  const result = budgetHistory(state).at(-1);
+  const { helps, waits } = roundStories(scenario(), result.final.levels, indexOfRound(state));
+  return frame(`<p class="light-kicker">${roundTitle()}</p>${heading('Four Years Later')}
+    <div class="story-grid">
+      <article class="story-box"><h2>Who gets help?</h2><p>${helps}</p></article>
+      <article class="tradeoff-box"><h2>Who still needs help?</h2><p>${waits}</p></article>
     </div>
-    <h2 class="impact-heading">How people were affected</h2>
-    <div class="impact-grid">${indicators.map((label, index) => `
-      <div class="impact tone-${theme(index)}"><span>${label}</span><strong>${result.scores[index]}</strong>
-        <small>${sign(option.impact[index])} this round</small></div>`).join('')}</div>
-    <details class="detail-box"><summary>Read your story again</summary>
-      ${outcomeSections(option)}
-      ${choice.reason ? `<p><strong>Your reason</strong> ${escape(choice.reason)}</p>` : ''}
-    </details>
-    <div class="action-row">${other >= 0 ? action(`Go to next group ${arrow}`, 'group') : action(`Review this round ${arrow}`, 'review')}</div>`;
+    ${bottom(button('Open the budget', 'open-budget'))}`);
 }
 
-function budgetBreakdown(result, cycle, option) {
-  const startingNote = result.index === 0
-    ? 'Every group starts the game with the same amount set aside.'
-    : 'This is the money your group saved at the end of the last round.';
-  const closingNote = result.index === cycles.length - 1
-    ? 'This amount helps shape the reserves story in your Year 20 newspaper.'
-    : 'This amount carries over to the next round.';
-  const items = [
-    ['Savings at the start', result.start, startingNote],
-    ['Money the government collected', sign(cycle.revenue),
-      'Taxes are payments people and businesses make to the government. Income tax is based on money people earn. GST is a tax on many things we buy. The government also collects money from other sources.'],
-    ['Cost of everyday services', sign(-cycle.services),
-      'The government pays for services people depend on every round. This includes running schools, defending Singapore and maintaining roads.'],
-    ['Cost of your policy', sign(-option.cost),
-      'This is the extra money the government spends to carry out the option your group chose this round.'],
-    ['Savings at the end', result.savings,
-      `Start with your savings, add the money the government collected, then subtract both costs. ${closingNote}`]
+function wellbeingBars(scores) {
+  return `<div class="wellbeing-grid" aria-label="How people are doing">${needs.map(({ id, name, icon }, i) => {
+    const level = wellbeingTier(scores[i]);
+    return `<div class="wellbeing-item tone-${id}"><strong><span aria-hidden="true">${icon}</span> ${name}</strong>
+      <span class="wellbeing-track" aria-hidden="true">${[0, 1, 2].map(segment =>
+        `<i class="${segment <= level ? 'filled' : ''}"></i>`).join('')}</span>
+      <span>${wellbeing[level]}</span></div>`;
+  }).join('')}</div>`;
+}
+
+function budgetPage() {
+  const result = budgetHistory(state).at(-1);
+  const { start, spent, kept, savings, fromSavings, fromAllowance } = result;
+  const steps = [
+    ['Money in', `+${moneyIn}`],
+    ['Must pay', `−${mustPay}`],
+    ['Your choices', `−${spent}`]
   ];
-  return `<section class="ledger" aria-label="Budget breakdown">
-    <p class="ledger-hint">Select a line to see what it means.</p>
-    ${items.map(([label, value, note]) => `<details class="ledger-item">
-      <summary><span>${label}</span><span class="ledger-value">${value}</span><span class="ledger-chevron" aria-hidden="true"></span></summary>
-      <p>${note}</p>
-    </details>`).join('')}
-  </section>`;
+  if (fromAllowance > 0) steps.push(['Repair bill', `−${fromAllowance}`]);
+  steps.push(['Saved this round', kept]);
+  return frame(`<p class="light-kicker">${roundTitle()}</p>${heading('Your budget after four years')}
+    <dl class="budget-strip" aria-label="Budget breakdown">${steps.map(([label, value]) =>
+      `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    <p class="budget-caption">Money comes from taxes and other sources. Must-pay costs include schools, defence and roads.</p>
+    <p class="savings-total"><strong>${coins(savings)} saved in total</strong>
+      <span>${start} at the start${fromSavings ? ` − ${fromSavings} for repairs` : ''} + ${kept} saved this round</span></p>
+    <h2>How people are doing</h2>
+    ${wellbeingBars(result.scores)}
+    ${bottom(button('Review this round', 'review') + button('Read the stories again', 'reread', 'text-button'))}`);
 }
 
-function roundSummary() {
-  return `<section class="wrap panel flow-panel wide-panel">
-    <p class="light-kicker">${turnNo()}</p>
-    <h1 tabindex="-1">What did each group prioritise?</h1>
-    <p class="deck">Whose needs came first? Who still had to wait?</p>
-    ${resultsTable(state.cycle)}
-    <div class="action-row">${action(state.cycle === cycles.length - 1 ? `Read the newspapers ${arrow}` : `Read the next scenario ${arrow}`, 'advance')}</div>
-  </section>`;
+function roundCard(outcome) {
+  const { index, final, savings, scores } = outcome;
+  return `<article class="round-card">
+    <p class="light-kicker">Round ${index + 1} · ${yearsFor(index)}</p>
+    <h2>${rounds[index].title}</h2>
+    <p>${escape(tradeoffSentence(final.line))}</p>
+    <strong>${coins(savings)} saved in total</strong>
+    ${wellbeingBars(scores)}
+  </article>`;
 }
 
-function resultsTable(index) {
-  return `<div class="table-scroll" tabindex="0" role="region" aria-label="Group results">
-    <table>
-      <caption class="sr-only">Group results at the end of cycle ${index + 1}</caption>
-      <thead><tr><th scope="col">Group</th><th scope="col">Policy</th><th scope="col">Savings</th>
-        ${indicators.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
-      <tbody>${state.groups.map((group, i) => {
-        const result = results(group, index).find(entry => entry.index === index);
-        return `<tr><th scope="row"><span class="table-group">${groupMark(i)} ${escape(group.name)}</span></th>
-          ${result ? `<td>${badge(result.option)}<strong class="table-policy">${result.option.title}</strong>${result.choice.reason ? `<small>${escape(result.choice.reason)}</small>` : ''}</td>
-            <td><strong>${result.savings}</strong><small>${sign(result.change)} credits</small></td>
-            ${result.scores.map((score, j) => `<td><strong>${score}</strong><small>${sign(result.option.impact[j])} pts</small></td>`).join('')}`
-            : `<td colspan="6" class="muted">${group.history[index] ? 'Budget still closed.' : 'Still deciding.'}</td>`}</tr>`;
-      }).join('')}</tbody>
-    </table>
-  </div>`;
+function review() {
+  const last = state.rounds.length === roundCount;
+  return frame(`<p class="light-kicker">${roundTitle()}</p>${heading('Review your choices')}
+    ${roundCard(budgetHistory(state).at(-1))}
+    <section class="discussion-panel"><h2>Pause and reflect</h2><ul>${list(roundPrompts)}</ul></section>
+    ${bottom(last ? button('Read your newspaper', 'finish') : button('Read the next scenario', 'advance'))}`);
 }
 
-function compare() {
-  const index = Math.min(compareCycle ?? state.cycle, state.cycle);
-  return `<div class="wrap">
-    <section class="panel flow-panel wide-panel">
-      <div class="compare-heading">
-        <div><h1 tabindex="-1">Compare groups</h1><p class="deck">${cycles[index].title}</p></div>
-        <label class="selector" for="compare-cycle">View cycle
-          <select id="compare-cycle">${cycles.slice(0, state.cycle + 1).map((_, i) =>
-            `<option value="${i}" ${i === index ? 'selected' : ''}>Cycle ${i + 1} · ${years(i)}</option>`).join('')}</select>
-        </label>
-      </div>
-      ${resultsTable(index)}
-      <p class="footnote">Bold numbers are the totals so far. Smaller numbers show what changed in this round.</p>
-      ${state.finished ? journey() : ''}
-      <div class="action-row">${link(state.finished ? 'Back to the newspapers' : 'Back to the game', 'play', 'primary')}</div>
-    </section>
-  </div>`;
+function latestVisibleRound() {
+  if (!state) return -1;
+  return indexOfRound(state) - (['budget', 'review', 'news'].includes(state.stage) ? 0 : 1);
 }
 
-function journey() {
-  return `<section class="journey">
-    <h2>Decisions across all four cycles</h2>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="Decisions across all four cycles">
-      <table>
-        <caption class="sr-only">Each group’s policy priorities across all four cycles</caption>
-        <thead><tr><th scope="col">Group</th>${cycles.map((cycle, i) => `<th scope="col">Cycle ${i + 1}<small>${cycle.title}</small></th>`).join('')}</tr></thead>
-        <tbody>${state.groups.map((group, i) => `<tr><th scope="row"><span class="table-group">${groupMark(i)} ${escape(group.name)}</span></th>
-          ${results(group).map(result => `<td>${badge(result.option)}<small>${result.savings} credits saved</small></td>`).join('')}</tr>`).join('')}</tbody>
-      </table>
-    </div>
-  </section>`;
+function historyPage() {
+  const visible = latestVisibleRound();
+  if (visible < 0) return play();
+  return frame(`${heading('Your choices')}
+    <div class="round-cards">${budgetHistory(state, visible).map(roundCard).join('')}</div>
+    ${bottom(link(state.stage === 'news' ? 'Back to your newspaper' : 'Back to the game', 'play', 'primary'))}`);
 }
 
 function newspaper() {
-  const selected = Math.min(editionGroup, state.groups.length - 1);
-  const group = state.groups[selected];
-  const [front, ...otherStories] = makeEdition(results(group).at(-1));
-  const storyCopy = (story, feature = false) => `<article class="news-story ${feature ? 'front-story' : ''}">
-    <p class="news-desk">${story.name} <span>${story.value} ${story.unit}</span></p>
-    <h2>${story.headline}</h2><p class="news-intro">${story.lead}</p><p>${story.detail}</p>
-  </article>`;
-  return `<div class="wrap newspaper-wrap">
-    <div class="news-toolbar">
-      <div class="edition-tabs" role="tablist" aria-label="Group newspaper editions">
-        ${state.groups.map((team, index) => `
-          <button type="button" role="tab" id="edition-tab-${index}" data-action="edition" data-index="${index}"
-            aria-selected="${selected === index}" aria-controls="newspaper-edition" tabindex="${selected === index ? 0 : -1}">${escape(team.name)}</button>`).join('')}
-      </div>
-      ${action('Compare final scores', 'compare-final', 'secondary')}
-    </div>
-    <section class="newspaper" id="newspaper-edition" role="tabpanel" aria-labelledby="edition-tab-${selected}" tabindex="0">
+  const result = budgetHistory(state).at(-1);
+  const year = state.rounds.length * yearsPerRound;
+  const [lead, ...articles] = makeEdition(result);
+  function article(story, feature = false) {
+    return `<article class="news-story ${feature ? 'front-story' : ''}">
+      <p class="news-desk">${story.name} <span>${story.label}</span></p>
+      <h2>${story.headline}</h2><p class="news-intro">${story.lead}</p><p>${story.detail}</p>
+    </article>`;
+  }
+  const showPaper = `<section class="newspaper">
       <header class="masthead">
-        <h1 id="news-title" tabindex="-1">Singapore After 20 Years</h1>
-        <div class="edition-line">
-          <span>${escape(group.name)} edition</span><span>Year 20</span><span>Fictional game edition</span>
-        </div>
+        <h1 tabindex="-1">Singapore After ${year} Years</h1>
+        <div class="edition-line"><span>Your budget edition</span><span>Year ${year}</span><span>Fictional game edition</span></div>
       </header>
-      <div class="newspaper-columns">
-        ${storyCopy(front, true)}
-        <div class="news-side">${otherStories.slice(0, 2).map(item => storyCopy(item)).join('')}</div>
-      </div>
-      <div class="news-grid">${otherStories.slice(2).map(item => storyCopy(item)).join('')}</div>
-    </section>
-    <section class="news-debrief">
-      <h2>Discuss as a class</h2>
-      <p>Read two groups’ headlines. How did their choices help shape different futures? Which earlier choice would you change, and what might you give up?</p>
-      ${action('Start a new game', 'reset', 'text-button')}
+      <div class="newspaper-columns">${article(lead, true)}<div class="news-side">${articles.map(item => article(item)).join('')}</div></div>
+    </section>`;
+  return `<div class="wrap newspaper-wrap"><div class="news-toolbar">${link('Review your five choices', 'history')}</div>
+    ${showPaper}
+    <section class="discussion-panel">
+      <h2>Question the model</h2>
+      <p>The game gives each choice a price and predicts how much it helps. Real budgets have more needs and more people affected. There is no single correct budget.</p>
+      <ul>${list(['Who is missing?', 'Do you agree with these effects?', 'Who should get a say?'])}</ul>
+      <h2>Individual exit ticket</h2><ol>${list(reflectionQuestions)}</ol>
     </section>
   </div>`;
 }
 
-function selectEdition(index) {
-  if (index === editionGroup) return;
-  editionGroup = index;
-  render();
-  document.getElementById(`edition-tab-${index}`)?.focus();
+function allocate(element) {
+  const draft = draftForRound();
+  const i = Number(element.dataset.need);
+  const level = Number(element.dataset.level);
+  const form = element.form;
+  const limit = Number(form.dataset.limit);
+  const adjusting = state.stage === 'adjust';
+  const previous = draft.levels[i];
+  draft.levels[i] = level;
+  const left = limit - planCost(draft.levels);
+  if (!adjusting && left < 0) {
+    draft.levels[i] = previous;
+    form.querySelector('#allocation-note').textContent =
+      `Scarcity: you need ${coins(-left)} more for that choice. Give less help somewhere else first.`;
+    return;
+  }
+  form.querySelectorAll(`[data-need="${i}"]`).forEach(control =>
+    control.setAttribute('aria-pressed', String(control === element)));
+  form.querySelector('#coins-left').textContent = left < 0 ? `Over by ${coins(-left)}` : coins(left);
+  form.querySelector('#coin-row').innerHTML = coinRow(left);
+  form.querySelector('#allocation-note').textContent = budgetMessage(left, adjusting);
+  form.querySelector('#lock-plan').disabled = left < 0;
 }
 
-function confirmReset() {
+function pickPractice(element, index) {
+  const [, cost] = practiceItems[index];
+  const message = main.querySelector('#practice-message');
+  if (practiceChoices.has(index)) {
+    practiceChoices.delete(index);
+  } else if (10 - practiceSpent() < cost) {
+    message.textContent = 'Scarcity: you do not have enough money. Remove one choice to make room.';
+    return;
+  } else {
+    practiceChoices.add(index);
+  }
+  main.querySelector('#practice-total').textContent = `${dollars(10 - practiceSpent())} left to plan`;
+  message.textContent = 'What did you choose to keep? What did you give up?';
+  element.setAttribute('aria-pressed', String(practiceChoices.has(index)));
+}
+
+function resetDialog() {
   const dialog = document.createElement('dialog');
   dialog.className = 'panel reset-dialog';
-  dialog.setAttribute('aria-labelledby', 'reset-title');
-  dialog.innerHTML = `<form method="dialog">
-    <h2 id="reset-title">Start a new game?</h2>
-    <p>This clears the groups and decisions saved in this browser.</p>
-    <div class="action-row"><button class="button secondary" value="cancel" autofocus>Keep this game</button>
-      <button class="button primary" value="reset">Clear and go to the rules</button></div>
-  </form>`;
+  dialog.innerHTML = `<form method="dialog"><h2>Start a new game?</h2>
+    <p>This clears your game progress saved in this browser.</p>
+    <div class="action-row"><button class="button secondary" value="keep" autofocus>Keep this game</button>
+    <button class="button primary" value="reset">Clear and start again</button></div></form>`;
   document.body.append(dialog);
   dialog.addEventListener('close', () => {
     const reset = dialog.returnValue === 'reset';
     dialog.remove();
     if (!reset) return;
     state = null;
-    draft = {};
-    groupNames = ['', '', ''];
-    compareCycle = null;
-    editionGroup = 0;
+    drafts.clear();
+    practiceChoices.clear();
     save();
     go('rules');
   }, { once: true });
@@ -401,148 +399,71 @@ function confirmReset() {
 }
 
 document.addEventListener('click', event => {
-  if (event.target.closest('.skip')) {
-    event.preventDefault();
-    main.focus();
-    return;
-  }
-  const nav = event.target.closest('[data-view]');
-  if (nav && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+  const nav = event.target.closest('a[data-view]');
+  if (nav && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     go(nav.dataset.view);
     return;
   }
-  const button = event.target.closest('button[data-action]');
-  if (!button || button.disabled) return;
+  const control = event.target.closest('button[data-action]');
+  if (!control || control.disabled) return;
+  const action = control.dataset.action;
+  const index = Number(control.dataset.index);
 
-  switch (button.dataset.action) {
-    case 'less':
-    case 'more': {
-      const adding = button.dataset.action === 'more';
-      if (adding) groupNames.push('');
-      else groupNames.pop();
-      render();
-      (main.querySelector(`button[data-action="${button.dataset.action}"]:enabled`) ??
-        main.querySelector('button[data-action]:enabled'))?.focus();
-      break;
-    }
-    case 'read':
-      if (startDecisions(state)) save();
+  switch (action) {
+    case 'start-game':
+      if (!state) {
+        state = newGame();
+        save();
+      }
       go('play');
-      break;
-    case 'group':
-      state.active = state.groups.findIndex((_, i) => !choiceFor(state, i)?.revealed);
-      save();
-      render(true);
-      break;
-    case 'reveal':
-      if (revealBudget(state, state.active)) {
-        save();
-        render(true);
-      }
-      break;
+      return;
+    case 'practice-pick': pickPractice(control, index); return;
+    case 'print': window.print(); return;
+    case 'reset': resetDialog(); return;
+    case 'allocate': allocate(control); return;
+    case 'start-plan': if (startPlan(state)) commit(); return;
+    case 'pay-surprise': if (paySurprise(state)) commit(); return;
+    case 'advance': if (nextRound(state)) commit(); return;
+    case 'finish': if (finishGame(state)) commit(); return;
+    case 'open-budget':
+    case 'reread':
     case 'review':
-      if (reviewCycle(state)) {
-        save();
-        render(true);
-      }
-      break;
-    case 'advance':
-      if (advance(state)) {
-        draft = {};
-        compareCycle = null;
-        save();
-        render(true);
-      }
-      break;
-    case 'edition':
-      selectEdition(Number(button.dataset.index));
-      break;
-    case 'compare-final':
-      compareCycle = null;
-      go('compare');
-      break;
-    case 'reset':
-      confirmReset();
-      break;
+      state.stage = { 'open-budget': 'budget', reread: 'story', review: 'review' }[action];
+      commit();
+      return;
   }
 });
 
-main.addEventListener('keydown', event => {
-  const tab = event.target.closest('[role="tab"][data-action="edition"]');
-  if (!tab) return;
-  const count = state.groups.length;
-  const current = Number(tab.dataset.index);
-  const destinations = {
-    ArrowLeft: (current + count - 1) % count,
-    ArrowRight: (current + 1) % count,
-    Home: 0,
-    End: count - 1
-  };
-  if (!Object.hasOwn(destinations, event.key)) return;
+document.addEventListener('input', event => {
+  const input = event.target;
+  if (input.dataset.line !== undefined) {
+    input.setCustomValidity('');
+    draftForRound().line[Number(input.dataset.line)] = input.value;
+  }
+});
+
+document.addEventListener('submit', event => {
+  const form = event.target;
+  if (form.dataset.form !== 'plan') return;
   event.preventDefault();
-  selectEdition(destinations[event.key]);
-});
-
-main.addEventListener('input', event => {
-  const { name, value } = event.target;
-  if (name?.startsWith('group-')) groupNames[Number(name.slice(6))] = value;
-  if (name === 'reason') {
-    draft[state.active] ??= {};
-    draft[state.active].reason = value;
-  }
-});
-
-main.addEventListener('change', event => {
-  const { name, value, id } = event.target;
-  if (name === 'policy') {
-    draft[state.active] ??= {};
-    draft[state.active].policy = value;
-    main.querySelector('[data-form="decision"] button[type="submit"]').disabled = false;
+  const input = draftForRound();
+  const blank = input.line.findIndex(part => !part.trim());
+  if (blank !== -1) {
+    const field = form.elements.namedItem(`line-${blank}`);
+    field.setCustomValidity('Complete this part of the sentence.');
+    field.reportValidity();
     return;
   }
-  if (id === 'compare-cycle') compareCycle = Number(value);
-  if (id === 'active-group') {
-    state.active = Number(value);
-    save();
-  }
-  if (id) {
-    render();
-    document.getElementById(id)?.focus({ preventScroll: true });
-  }
+  if (state.stage === 'adjust' ? lockCut(state, input) : lockPlan(state, input)) commit();
 });
 
-main.addEventListener('submit', event => {
-  const form = event.target;
-  if (!form.dataset.form) return;
-  event.preventDefault();
-  const values = new FormData(form);
-  if (form.dataset.form === 'setup') {
-    state = newGame(groupNames.map((_, index) => values.get(`group-${index}`) ?? ''));
-    save();
-    go('play');
-  }
-  if (form.dataset.form === 'decision' && lockChoice(state, state.active, values.get('policy'), values.get('reason') ?? '')) {
-    delete draft[state.active];
-    save();
-    render(true);
-  }
+window.addEventListener('popstate', () => {
+  view = route();
+  render(true);
 });
-
 window.addEventListener('hashchange', () => {
   view = route();
   render(true);
 });
-
-window.addEventListener('storage', event => {
-  if (event.key === storageKey) {
-    state = load();
-    if (!state) view = 'rules';
-    draft = {};
-    compareCycle = null;
-    editionGroup = 0;
-    render();
-  }
-});
-
 render();
