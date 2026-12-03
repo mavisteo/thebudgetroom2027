@@ -1,10 +1,11 @@
 import {
-  storageKey, moneyIn, mustPay, allowance, prices, helpLevels, needs, wellbeing, wellbeingTier,
+  storageKey, previousStorageKey, moneyIn, mustPay, allowance, prices, helpLevels, needs, wellbeing, wellbeingTier,
   yearsFor, yearsPerRound, roundCount, surprise, indexOfRound, currentRound, planCost, tradeoffSentence,
   newGame, pastSavings, budgetHistory, budgetRules, startPlan, lockPlan, paySurprise, lockCut, nextRound,
   finishGame, restore
 } from './game.js';
-import { rounds, roundStories } from './scenarios.js';
+import { rounds } from './scenarios.js';
+import { resultCards, followUpCards } from './outcomes.js';
 import { makeEdition } from './news.js';
 import { teacherGuide, coinMat, roundPrompts, reflectionQuestions } from './guide.js';
 
@@ -14,6 +15,7 @@ const practiceItems = [['Snack', 3], ['Drink', 2], ['Gift for a friend', 6], ['S
 const practiceChoices = new Set();
 const drafts = new Map();
 let storageIssue = false;
+let previousGame = null;
 let state = load();
 let view = route();
 
@@ -24,7 +26,11 @@ function route() {
 
 function load() {
   try {
-    return restore(localStorage.getItem(storageKey));
+    const saved = localStorage.getItem(storageKey);
+    const current = restore(saved);
+    if (current || saved === 'null') return current;
+    previousGame = restore(localStorage.getItem(previousStorageKey));
+    return null;
   } catch {
     storageIssue = true;
     return null;
@@ -33,8 +39,7 @@ function load() {
 
 function save() {
   try {
-    if (state) localStorage.setItem(storageKey, JSON.stringify(state));
-    else localStorage.removeItem(storageKey);
+    localStorage.setItem(storageKey, JSON.stringify(state));
     storageIssue = false;
   } catch {
     storageIssue = true;
@@ -107,7 +112,11 @@ function rules() {
         <div><dt>Scarcity</dt><dd>There is not enough to pay for everything we want.</dd></div>
         <div><dt>Trade-off</dt><dd>To get more of one thing, we give up some of another.</dd></div>
       </dl>
-      ${bottom(link(label, state ? 'play' : 'practice', 'primary') +
+      ${previousGame ? `<section class="saved-game-note">
+        <h2>Continue your saved game?</h2>
+        <p>Keep your choices, savings and any repair cuts. Your stories and wellbeing use the new rules.</p>
+        ${bottom(button('Keep my choices', 'import-save') + button('Start a fresh game', 'skip-import', 'secondary'))}
+      </section>` : bottom(link(label, state ? 'play' : 'practice', 'primary') +
         (state ? button('Start a new game', 'reset', 'text-button') : ''))}
     </section>
   </div>`;
@@ -138,11 +147,15 @@ function play() {
 }
 
 function scenarioPage() {
-  const { title, context, question, history: background, sources } = scenario();
+  const { title, context, question, history: background, sources, cast } = scenario();
+  const previous = budgetHistory(state, indexOfRound(state) - 1).at(-1);
   return frame(`<p class="light-kicker">${roundTitle()}</p>
     ${heading(title)}
     <p class="scenario-copy">${context}</p>
+    <ul class="cast-list" aria-label="People in this round">${cast.map(({ name, problem }, i) =>
+      `<li class="tone-${needs[i].id}"><strong><span aria-hidden="true">${needs[i].icon}</span> ${needs[i].name} · ${name}</strong><p>${problem}</p></li>`).join('')}</ul>
     <p class="scenario-question">${question}</p>
+    ${previous ? `<section class="followups"><h2>From your last budget</h2>${followUpCards(previous)}</section>` : ''}
     <details class="detail-box"><summary>What happened in Singapore?</summary>
       <p>${background}</p><p class="source-links">${sources.map(([label, url]) =>
         `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`).join('')}</p>
@@ -192,11 +205,12 @@ function decision() {
         `<span><b>${pastSavings(state)}</b> ${adjusting ? 'saved before repairs' : 'already saved'}</span>`)}
       ${introduced}
       <p class="decision-problem"><strong>${current.title}.</strong> ${current.question}</p>
+      ${current.dependency ? `<p class="dependency">${current.dependency}</p>` : ''}
       <div class="allocation">${needs.map((need, i) => `
         <fieldset class="allocation-row tone-${need.id}">
           <legend class="sr-only">${need.name}</legend>
           <div class="need-label"><span class="need-icon" aria-hidden="true">${need.icon}</span><div>
-            <strong>${need.name}</strong><span>${current.help[i][0]}</span>
+            <strong>${need.name} · ${current.cast[i].name}</strong><span>${current.cast[i].help}</span>
           </div></div>
           <div class="level-options">${prices.map((price, level) => `
             <button type="button" class="level-button" data-action="allocate" data-need="${i}" data-level="${level}"
@@ -237,12 +251,8 @@ function surprisePage() {
 
 function storiesPage() {
   const result = budgetHistory(state).at(-1);
-  const { helps, waits } = roundStories(scenario(), result.final.levels, indexOfRound(state));
   return frame(`<p class="light-kicker">${roundTitle()}</p>${heading('Four Years Later')}
-    <div class="story-grid">
-      <article class="story-box"><h2>Who gets help?</h2><p>${helps}</p></article>
-      <article class="tradeoff-box"><h2>Who still needs help?</h2><p>${waits}</p></article>
-    </div>
+    ${resultCards(result)}
     ${bottom(button('Open the budget', 'open-budget'))}`);
 }
 
@@ -272,7 +282,7 @@ function budgetPage() {
     <p class="budget-caption">Money comes from taxes and other sources. Must-pay costs include schools, defence and roads.</p>
     <p class="savings-total"><strong>${coins(savings)} saved in total</strong>
       <span>${start} at the start${fromSavings ? ` − ${fromSavings} for repairs` : ''} + ${kept} saved this round</span></p>
-    <h2>How people are doing</h2>
+    <h2>Wellbeing across rounds</h2>
     ${wellbeingBars(result.scores)}
     ${bottom(button('Review this round', 'review') + button('Read the stories again', 'reread', 'text-button'))}`);
 }
@@ -310,9 +320,9 @@ function historyPage() {
 }
 
 function newspaper() {
-  const result = budgetHistory(state).at(-1);
+  const history = budgetHistory(state);
   const year = state.rounds.length * yearsPerRound;
-  const [lead, ...articles] = makeEdition(result);
+  const [lead, ...articles] = makeEdition(history);
   function article(story, feature = false) {
     return `<article class="news-story ${feature ? 'front-story' : ''}">
       <p class="news-desk">${story.name} <span>${story.label}</span></p>
@@ -325,6 +335,7 @@ function newspaper() {
         <div class="edition-line"><span>Your budget edition</span><span>Year ${year}</span><span>Fictional game edition</span></div>
       </header>
       <div class="newspaper-columns">${article(lead, true)}<div class="news-side">${articles.map(item => article(item)).join('')}</div></div>
+      <section class="followups"><h2>From your final budget</h2>${followUpCards(history.at(-1))}</section>
     </section>`;
   return `<div class="wrap newspaper-wrap"><div class="news-toolbar">${link('Review your five choices', 'history')}</div>
     ${showPaper}
@@ -411,6 +422,19 @@ document.addEventListener('click', event => {
   const index = Number(control.dataset.index);
 
   switch (action) {
+    case 'import-save':
+      if (previousGame) {
+        state = previousGame;
+        previousGame = null;
+        save();
+        go('play');
+      }
+      return;
+    case 'skip-import':
+      previousGame = null;
+      save();
+      go('practice');
+      return;
     case 'start-game':
       if (!state) {
         state = newGame();

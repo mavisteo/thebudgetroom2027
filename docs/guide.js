@@ -37,7 +37,7 @@ export function teacherGuide() {
           'Give students time to read and plan. Each student has 10 coins to share across the three needs.',
           'Ask students to record what they are choosing, what they are giving up and why.',
           'In round three, pause for the surprise repair bill. Use savings first, then reduce the plan if needed.',
-          'Read the two short stories before opening the budget. Use the review screen to reflect before moving on.'
+          'Read all three result cards before opening the budget. Ask who got help and what each family gave up.'
         ])}</ol>
         <h2>Pause after each round</h2>
         <ul>${items(roundPrompts)}</ul>

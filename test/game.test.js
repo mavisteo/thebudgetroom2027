@@ -3,148 +3,257 @@ import assert from 'node:assert/strict';
 import {
   allowance, moneyIn, mustPay, prices, surprise, newGame, startPlan, lockPlan, paySurprise,
   lockCut, nextRound, finishGame, budgetHistory, budgetRules, pastSavings, planCost,
-  restore, roundCount, yearsFor, yearsPerRound, wellbeingTier
+  restore, roundCount, yearsFor, yearsPerRound, wellbeingTier, storageKey, previousStorageKey
 } from '../docs/game.js';
-import { rounds, roundStories } from '../docs/scenarios.js';
+import { rounds, resolveRound } from '../docs/scenarios.js';
+import { resultCards, followUpCards } from '../docs/outcomes.js';
 import { makeEdition } from '../docs/news.js';
 
 const selection = (levels, line = ['clinic appointments', 'household help', 'the queues are long']) => ({ levels, line });
+const allPlans = [];
+for (const health of prices.keys()) for (const jobs of prices.keys()) for (const families of prices.keys()) {
+  const levels = [health, jobs, families];
+  if (planCost(levels) <= allowance) allPlans.push(levels);
+}
 
-const choose = (state, levels) => {
+const changeByLevel = [
+  [[-3, 1, 3], [-3, 0, 3], [-3, 1, 2]],
+  [[-2, 1, 2], [-2, 0, 3], [-2, 1, 3]],
+  [[-3, 1, 3], [-3, 0, 2], [-3, 2, 3]],
+  [[-4, 1, 4]],
+  [[-3, 0, 3], [-3, 2, 3], [-3, 1, 3]]
+];
+const linkedChanges = {
+  '0,0': [-4, -4], '0,1': [-3, -1], '0,2': [-2, 2], '1,0': [-2, -3],
+  '1,1': [1, 1], '1,2': [2, 3], '2,0': [-1, -2], '2,1': [3, 2]
+};
+const directions = delta => delta > 0 ? 'Improves' : delta < 0 ? 'Worsens' : 'Holds steady';
+const wordCount = text => text.match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+
+function choose(state, levels) {
   assert.equal(startPlan(state), true);
   assert.equal(lockPlan(state, selection(levels)), true);
-};
+}
 
-const review = state => {
+function review(state) {
   assert.equal(state.stage, 'story');
   state.stage = 'review';
-};
+}
 
-const reachThirdRound = levels => {
+function gameAt(target, earlierLevels = [0, 2, 0]) {
   const state = newGame();
-  for (let i = 0; i < surprise.round; i++) {
-    choose(state, levels);
+  for (let index = 0; index < target; index++) {
+    choose(state, earlierLevels);
+    if (index === surprise.round) {
+      assert.equal(paySurprise(state), true);
+      assert.equal(state.stage, 'story');
+    }
     review(state);
     assert.equal(nextRound(state), true);
   }
   return state;
-};
+}
 
-test('five four-year rounds span twenty years without group setup', () => {
+function expectedChanges(index, levels) {
+  const base = changeByLevel[index].map((row, need) => row[levels[need]]);
+  return index === 3 ? [...base, ...linkedChanges[levels.slice(1).join(',')]] : base;
+}
+
+function assertRevealedResults(state, levels) {
+  const history = budgetHistory(state);
+  const entry = history.at(-1);
+  const baseline = history.at(-2)?.scores ?? [10, 10, 10];
+  const changes = expectedChanges(entry.index, levels);
+  assert.deepEqual(entry.final.levels, levels);
+  assert.equal(entry.outcomes.length, 3);
+  assert.deepEqual(entry.outcomes.map(outcome => outcome.delta), changes);
+  assert.deepEqual(entry.scores, baseline.map((score, i) => score + changes[i]));
+  assert.equal(entry.spent, planCost(levels));
+  assert.equal(entry.savings, entry.start - entry.fromSavings + entry.limit - entry.spent);
+
+  const cards = [...resultCards(entry).matchAll(/<article[^>]*>([\s\S]+?)<\/article>/g)];
+  const followups = followUpCards(entry);
+  assert.equal(cards.length, 3);
+  assert.equal([...followups.matchAll(/<li\b/g)].length, 3);
+  for (const [i, outcome] of entry.outcomes.entries()) {
+    const [markup, card] = cards[i];
+    assert.ok(markup.includes(`data-need="${['health', 'jobs', 'families'][i]}"`));
+    assert.ok(card.includes(rounds[entry.index].cast[i].name));
+    assert.ok(card.includes(`${prices[levels[i]]} coins`));
+    assert.ok(card.includes(`<strong>${directions(changes[i])}</strong>`));
+    for (const field of ['government', 'person', 'sacrifice', 'reason']) {
+      assert.ok(card.includes(outcome[field]) && outcome[field].length > 0);
+      assert.ok(outcome[field].split(/(?<=[.!?])\s+/).every(sentence => wordCount(sentence) < 20));
+    }
+    assert.ok(wordCount(card.replace(/<[^>]*>/g, ' ')) <= 40, card);
+    assert.ok(followups.includes(outcome.later));
+    assert.ok(outcome.later.split(/(?<=[.!?])\s+/).every(sentence => wordCount(sentence) < 20));
+  }
+  return entry;
+}
+
+test('five four-year rounds span twenty years and start with one player', () => {
   assert.deepEqual(newGame(), { rounds: [{ plan: null, cut: null }], stage: 'scenario' });
   assert.equal(roundCount, 5);
   assert.equal(rounds.length, roundCount);
   assert.equal(roundCount * yearsPerRound, 20);
   assert.deepEqual(rounds.map((_, index) => yearsFor(index)),
     ['Years 1–4', 'Years 5–8', 'Years 9–12', 'Years 13–16', 'Years 17–20']);
-  assert.match(rounds.at(-1).title, /hot afternoons/);
-});
-
-test('only 17 allocations fit within ten coins', () => {
-  assert.equal(moneyIn - mustPay, allowance);
-  assert.equal(allowance, 10);
-  assert.deepEqual(prices, [0, 3, 6]);
-  let valid = 0;
-  for (const a of prices.keys()) for (const b of prices.keys()) for (const c of prices.keys()) {
-    const state = newGame();
-    assert.equal(startPlan(state), true);
-    const levels = [a, b, c];
-    const locked = lockPlan(state, selection(levels));
-    assert.equal(locked, planCost(levels) <= allowance);
-    if (locked) valid++;
+  for (const { cast } of rounds) {
+    assert.equal(cast.length, 3);
+    assert.equal(new Set(cast.map(({ name }) => name)).size, 3);
+    for (const person of cast) assert.ok(person.problem.includes(person.name) || person.problem.includes(person.name.replace('’s son', '')));
   }
-  assert.equal(valid, 17);
-  assert.equal(planCost([2, 2, 2]), 18);
-  assert.equal(planCost([1, 1, 1]), 9);
 });
 
-test('a student must explain the trade-off, then sees the story without waiting', () => {
+test('exactly 17 allocations are affordable and a complete trade-off is required', () => {
+  assert.equal(moneyIn - mustPay, allowance);
+  assert.deepEqual(prices, [0, 3, 6]);
+  assert.equal(allPlans.length, 17);
+  assert.equal(planCost([2, 2, 2]), 18);
   const state = newGame();
   assert.equal(lockPlan(state, selection([2, 0, 0])), false);
   assert.equal(startPlan(state), true);
   assert.equal(lockPlan(state, selection([2, 0, 0], ['clinics', ' ', 'queues'])), false);
+  assert.equal(lockPlan(state, selection([2, 2, 0])), false);
   assert.equal(lockPlan(state, selection([2, 1, 0])), true);
   assert.equal(state.stage, 'story');
-  assert.equal(lockPlan(state, selection([0, 0, 0])), false);
-  const restored = restore(JSON.stringify(state));
-  assert.deepEqual(budgetHistory(restored)[0].final.levels, [2, 1, 0]);
 });
 
-test('the repair bill uses savings first and a short, over-budget student must cut the plan', () => {
-  let state = reachThirdRound([2, 1, 0]);
-  assert.equal(pastSavings(state), 2);
-  choose(state, [2, 1, 0]);
-  assert.equal(state.stage, 'shock');
-  assert.equal(budgetRules(state).limit, 8);
-  assert.equal(paySurprise(state), true);
-  assert.equal(state.stage, 'adjust');
-  state = restore(JSON.stringify(state));
-  assert.equal(lockCut(state, selection([2, 1, 0])), false);
-  assert.equal(lockCut(state, selection([0, 2, 0])), false);
-  assert.equal(lockCut(state, selection([1, 1, 0])), true);
-  assert.equal(state.stage, 'story');
-  const result = budgetHistory(state).at(-1);
-  assert.deepEqual([result.fromSavings, result.fromAllowance, result.spent, result.savings], [2, 2, 6, 2]);
-  assert.deepEqual(state.rounds[2].plan.levels, [2, 1, 0]);
-  assert.deepEqual(result.final.levels, [1, 1, 0]);
+test('all 85 affordable round allocations render three short results, the approved scores and matching follow-ups', () => {
+  let verified = 0;
+  for (const index of rounds.keys()) {
+    for (const levels of allPlans) {
+      const state = gameAt(index);
+      choose(state, levels);
+      if (index === surprise.round) assert.equal(paySurprise(state), true);
+      assert.equal(state.stage, 'story');
+      const entry = assertRevealedResults(state, levels);
+      const originalFollowups = followUpCards(entry);
+      if (index < roundCount - 1) {
+        review(state);
+        assert.equal(nextRound(state), true);
+        const next = restore(JSON.stringify(state));
+        assert.equal(followUpCards(budgetHistory(next, index).at(-1)), originalFollowups);
+      }
+      verified++;
+    }
+  }
+  assert.equal(verified, 85);
 });
 
-test('repair costs can be met with savings or unspent coins without cutting help', () => {
-  for (const [levels, expected] of [[[1, 1, 1], 2], [[0, 0, 2], 8]]) {
-    const state = reachThirdRound(levels);
-    choose(state, [2, 0, 0]);
+test('every legal repair cut at the reachable shortfall resolves the revised choice and survives reload', () => {
+  let verifiedCuts = 0;
+  let affordablePlans = 0;
+  for (const initial of allPlans) {
+    const state = gameAt(surprise.round, [2, 1, 0]);
+    assert.equal(pastSavings(state), 2);
+    choose(state, initial);
+    assert.equal(state.stage, 'shock');
+    assert.deepEqual(budgetRules(state), { fromSavings: 2, fromAllowance: 2, limit: 8 });
     assert.equal(paySurprise(state), true);
-    assert.equal(state.stage, 'story');
-    assert.equal(budgetHistory(state).at(-1).savings, expected);
+    if (planCost(initial) <= 8) {
+      assert.equal(state.stage, 'story');
+      assertRevealedResults(state, initial);
+      affordablePlans++;
+      continue;
+    }
+    assert.equal(state.stage, 'adjust');
+    assert.equal(lockCut(state, selection(initial)), false);
+    for (const revised of allPlans) {
+      const adjustments = restore(JSON.stringify(state));
+      const allowed = planCost(revised) <= 8 && revised.every((level, i) => level <= initial[i]);
+      assert.equal(lockCut(adjustments, selection(revised)), allowed);
+      if (!allowed) continue;
+      const fresh = restore(JSON.stringify(adjustments));
+      const result = assertRevealedResults(fresh, revised);
+      assert.deepEqual(result.initial.levels, initial);
+      assert.equal(result.fromAllowance, 2);
+      assert.ok(result.savings >= 0);
+      verifiedCuts++;
+    }
+  }
+  assert.equal(affordablePlans, 10);
+  assert.equal(verifiedCuts, 37);
+});
+
+test('the AI cases cover losing the job, blocked training and each level of combined support', () => {
+  const facts = [
+    [[0, 0, 0], /loses her job/, /swimming lessons/, /looking for work/],
+    [[0, 0, 1], /cannot afford the course/, /one pickup covered/, /reduced shifts/],
+    [[0, 0, 2], /cannot afford training/, /three afternoons/, /offered/],
+    [[0, 1, 0], /Pickup blocks class/, /every pickup/, /practises at home/],
+    [[0, 1, 1], /short course.*keeps her job/, /class-day care/, /keeps her job/],
+    [[0, 1, 2], /learns new tasks.*keeps her job/, /three covered pickups/, /regular hours/],
+    [[0, 2, 0], /Pickup blocks class.*shift goes/, /each pickup/, /yet to attend/],
+    [[0, 2, 1], /longer training.*keeps her usual shifts/, /class-day care/, /difficult customer cases/]
+  ];
+  for (const [levels, job, home, later] of facts) {
+    const [, jobs, families] = resolveRound(3, levels);
+    assert.match(jobs.person, job);
+    assert.match(families.person + ' ' + families.sacrifice, home);
+    assert.match(jobs.later, later);
   }
 });
 
-test('all affordable choices trigger two short stories in all five scenarios', () => {
-  for (const [index, round] of rounds.entries()) {
-    for (const a of prices.keys()) for (const b of prices.keys()) for (const c of prices.keys()) {
-      const levels = [a, b, c];
-      if (planCost(levels) > allowance) continue;
-      const { helps, waits } = roundStories(round, levels, index);
-      assert.ok(helps.length > 30 && waits.length > 30);
-      assert.notEqual(helps, waits);
-      assert.doesNotMatch(helps + waits, /your group|the budget pays/i);
-    }
+test('only the disclosed one-sided AI allocation is dominated when savings are part of the outcome', () => {
+  for (const index of rounds.keys()) {
+    const scoredPlans = allPlans.map(levels => ({
+      levels,
+      results: [-planCost(levels), ...expectedChanges(index, levels)]
+    }));
+    const dominated = scoredPlans.filter(({ results }) => scoredPlans.some(other =>
+      other.results.every((value, i) => value >= results[i]) &&
+      other.results.some((value, i) => value > results[i])));
+    assert.deepEqual(dominated.map(plan => plan.levels), index === 3 ? [[0, 2, 0], [1, 2, 0]] : []);
   }
-  assert.match(roundStories(rounds.at(-1), [0, 2, 1], 4).helps, /Uncle Bala/);
 });
 
-test('the newspaper requires the fifth scenario and includes the final budget', () => {
-  const state = newGame();
-  for (let index = 0; index < roundCount; index++) {
-    choose(state, index === 4 ? [0, 2, 1] : [2, 0, 0]);
-    if (index === surprise.round) assert.equal(paySurprise(state), true);
-    review(state);
-    if (index < roundCount - 1) {
-      assert.equal(finishGame(state), false);
-      assert.equal(nextRound(state), true);
-    }
-  }
-  assert.equal(nextRound(state), false);
+test('the Year 20 newspaper uses actual choices, follow-ups and the real repair split', () => {
+  const state = gameAt(2, [2, 1, 0]);
+  choose(state, [2, 1, 0]);
+  assert.equal(paySurprise(state), true);
+  assert.equal(lockCut(state, selection([1, 1, 0])), true);
+  review(state);
+  assert.equal(finishGame(state), false);
+  assert.equal(nextRound(state), true);
+  choose(state, [0, 2, 1]);
+  review(state);
+  assert.equal(nextRound(state), true);
+  choose(state, [1, 1, 1]);
+  review(state);
   assert.equal(finishGame(state), true);
   const history = budgetHistory(restore(JSON.stringify(state)));
-  assert.equal(history.length, 5);
-  const result = history.at(-1);
-  assert.equal(result.savings, 13);
-  assert.deepEqual(result.final.levels, [0, 2, 1]);
-  const edition = makeEdition(result);
+  const edition = makeEdition(history);
   assert.equal(edition.length, 4);
-  assert.equal(edition.find(item => item.name === 'Families').label, 'Struggling');
-  assert.equal(edition.find(item => item.name === 'Health').label, 'Doing well');
-  assert.doesNotMatch(JSON.stringify(edition), /birth rate|points|community/i);
+  const jobs = edition.find(item => item.name === 'Jobs');
+  assert.match(jobs.headline, /Mum takes longer training/);
+  assert.match(jobs.lead, /full help \(6 coins\).*Adam’s mum/);
+  assert.match(jobs.detail, /difficult customer cases/);
+  const savings = edition.find(item => item.name === 'Savings');
+  assert.match(savings.lead, /2 coins from savings and 2 coins from that round’s budget/);
+  assert.match(savings.detail, /reduced some planned help/);
+  assert.doesNotMatch(JSON.stringify(edition), /birth rate|loan from other countries/i);
   assert.deepEqual([7, 8, 13, 14].map(wellbeingTier), [0, 1, 1, 2]);
 });
 
-test('invalid or older group saves cannot skip a decision', () => {
-  const state = newGame();
+test('an earlier solo save keeps its stage, spending and cuts when restored under the new scores', () => {
+  assert.notEqual(storageKey, previousStorageKey);
+  const oldSave = {
+    stage: 'budget',
+    rounds: [
+      { plan: selection([2, 1, 0]), cut: null },
+      { plan: selection([0, 2, 1]), cut: null },
+      { plan: selection([1, 1, 1]), cut: selection([1, 1, 0]) }
+    ]
+  };
+  const restored = restore(JSON.stringify(oldSave));
+  assert.deepEqual(restored, oldSave);
+  const ledger = budgetHistory(restored);
+  assert.deepEqual(ledger.map(entry => entry.savings), [1, 2, 2]);
+  assert.deepEqual(ledger[2].final.levels, [1, 1, 0]);
+  assert.deepEqual(ledger[2].scores, [12, 13, 5]);
   assert.equal(restore('bad JSON'), null);
-  state.stage = 'story';
-  assert.equal(restore(JSON.stringify(state)), null);
-  state.rounds[0].plan = selection([2, 2, 0]);
-  assert.equal(restore(JSON.stringify(state)), null);
-  assert.equal(restore(JSON.stringify({ groups: ['Sunbirds', 'Otters'], rounds: [{ plans: [], cuts: [] }], stage: 'scenario' })), null);
+  assert.equal(restore(JSON.stringify({ stage: 'story', rounds: [{ plan: null, cut: null }] })), null);
+  assert.equal(restore(JSON.stringify({ stage: 'scenario', rounds: [{ plans: [], cuts: [] }] })), null);
 });

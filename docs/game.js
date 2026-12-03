@@ -1,4 +1,7 @@
-export const storageKey = 'budget-room.student.v3';
+import { resolveRound } from './scenarios.js';
+
+export const storageKey = 'budget-room.student.v4';
+export const previousStorageKey = 'budget-room.student.v3';
 export const moneyIn = 30;
 export const mustPay = 20;
 export const allowance = moneyIn - mustPay;
@@ -16,7 +19,6 @@ export const yearsPerRound = 4;
 export const roundCount = 5;
 export const surprise = { round: 2, cost: 4 };
 const openingSavings = 0;
-const reliefChanges = [-2, 1, 3];
 const stages = ['scenario', 'plan', 'shock', 'adjust', 'story', 'budget', 'review', 'news'];
 
 const newRound = () => ({ plan: null, cut: null });
@@ -68,8 +70,9 @@ export function budgetHistory(state, through = indexOfRound(state)) {
     const kept = rules.limit - spent;
     const start = savings;
     savings = start - rules.fromSavings + kept;
-    scores = scores.map((score, i) => score + reliefChanges[final.levels[i]]);
-    history.push({ index, final, spent, kept, start, savings, scores, ...rules });
+    const outcomes = resolveRound(index, final.levels);
+    scores = scores.map((score, i) => score + outcomes[i].delta);
+    history.push({ index, initial: round.plan, final, spent, kept, start, savings, scores, outcomes, ...rules });
   }
   return history;
 }
