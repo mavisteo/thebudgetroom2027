@@ -151,7 +151,8 @@ function scenarioPage() {
   const previous = budgetHistory(state, indexOfRound(state) - 1).at(-1);
   const scenes = [
     ...(previous ? previous.outcomes.map((result, i) => ({
-      label: 'From your last budget · ' + needs[i].name,
+      label: needs[i].name,
+      amount: prices[previous.final.levels[i]],
       title: rounds[previous.index].cast[i].name,
       copy: result.later
     })) : []),
@@ -164,19 +165,29 @@ function scenarioPage() {
   const step = Math.min(scenes.length - 1, Math.max(0, Number.isInteger(state.scene) ? state.scene : 0));
   const scene = scenes[step];
   const last = step === scenes.length - 1;
+  const recapCount = previous?.outcomes.length ?? 0;
+  const recap = step < recapCount;
+  const position = recap ? step : step - recapCount;
+  const count = recap ? recapCount : scenes.length - recapCount;
+  const next = recap && position === count - 1 ? 'Start round ' + (indexOfRound(state) + 1) : 'Next';
+  const section = recap ? 'Looking back at round ' + (previous.index + 1) : roundTitle();
   return `<section class="wrap cinema">
-    <div class="scene-still" style="--pan:${Math.round(100 * step / (scenes.length - 1))}%">
-      <div class="scene-meta"><span>${roundTitle()}</span><span>${step + 1} of ${scenes.length}</span></div>
+    <div class="scene-still${recap ? ' scene-recap' : ''}" style="--pan:${Math.round(100 * position / (count - 1))}%">
+      <div class="scene-meta"><span>${section}</span><span>${position + 1} of ${count}</span></div>
+      ${recap ? `<svg class="recap-clock" viewBox="0 0 200 200" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M29 66A80 80 0 1 1 24 123M29 28v38h38"/>
+        <path d="M100 52v48l33 21"/><circle cx="100" cy="100" r="4"/>
+      </svg>` : ''}
       <div class="scene-copy">
-        <p class="scene-label">${scene.label}</p>
+        <p class="scene-label">${recap ? `You gave ${coins(scene.amount)} to ${scene.label}` : scene.label}</p>
         ${heading(scene.title)}
         <p class="scene-text">${scene.copy}</p>
       </div>
-      <div class="scene-track" aria-hidden="true">${scenes.map((_, i) => `<i class="${i <= step ? 'seen' : ''}"></i>`).join('')}</div>
+      <div class="scene-track" aria-hidden="true">${Array.from({ length: count }, (_, i) => `<i class="${i <= position ? 'seen' : ''}"></i>`).join('')}</div>
     </div>
     <div class="scene-actions">
       ${step ? button('Back', 'scene-back', 'secondary') : ''}
-      ${last ? button('Open the budget choices', 'start-plan') : button('Next', 'scene-next')}
+      ${last ? button('Open the budget choices', 'start-plan') : button(next, 'scene-next')}
     </div>
     ${last ? `<details class="detail-box"><summary>What happened in Singapore?</summary>
       <p>${background}</p><p class="source-links">${sources.map(([label, url]) =>
@@ -345,7 +356,7 @@ function review() {
   return frame(`<p class="light-kicker">${roundTitle()}</p>${heading('Review your choices')}
     ${roundCard(budgetHistory(state).at(-1))}
     <section class="discussion-panel"><h2>Pause and reflect</h2><ul>${list(roundPrompts)}</ul></section>
-    ${bottom(last ? button('Read your newspaper', 'finish') : button('Read the next scenario', 'advance'))}`);
+    ${bottom(last ? button('Read your newspaper', 'finish') : button('See what happened next', 'advance'))}`);
 }
 
 function latestVisibleRound() {

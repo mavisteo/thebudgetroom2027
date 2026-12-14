@@ -454,3 +454,21 @@ button, input { font: inherit; }
 .budget-info { padding: 26px; }
 .budget-info p { margin: 14px 0 20px; font-size: 1.09rem; line-height: 1.55; color: var(--ink); }
 .budget-info button { display: block; margin-left: auto; }
+
+.scene-recap {
+  background: #fffaf0;
+  color: #1b3045;
+  border: 1px solid #d9cdb6;
+  border-top: 7px solid #23615c;
+  position: relative;
+  isolation: isolate;
+}
+.scene-recap .scene-meta { color: #1b5b56; font-size: clamp(.95rem, 1.6vw, 1.25rem); }
+.scene-recap .scene-meta span:last-child { white-space: nowrap; }
+.scene-recap .scene-label { color: #835024; letter-spacing: .06em; }
+.scene-recap .scene-copy h1 { color: #173c3a; font-family: Georgia, serif; letter-spacing: -.035em; }
+.scene-recap .scene-track i { background: #dbdfd4; }
+.scene-recap .scene-track .seen { background: #23615c; }
+.recap-clock { position: absolute; width: 23%; right: 6%; top: 50%; transform: translateY(-50%); color: #ceded3; z-index: -1; }
+@media (min-width: 751px) { .scene-recap .scene-copy { width: 68%; } }
+@media (max-width: 750px) { .recap-clock { display: none; } }
