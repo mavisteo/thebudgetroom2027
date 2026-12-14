@@ -437,3 +437,20 @@ button, input { font: inherit; }
   .scene-meta { font-size: .81rem; }
   .scene-actions .button { padding: 10px 12px; }
 }
+
+.budget-strip > div { position: relative; }
+.budget-help {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  gap: 5px; text-align: left; border: 0; padding: 0; background: transparent; color: inherit;
+}
+.budget-help span {
+  flex: none; width: 1.2rem; height: 1.2rem; border: 1.5px solid currentColor;
+  border-radius: 50%; color: #294e79; font: bold 1rem/1.05 Georgia, serif; text-align: center;
+}
+.budget-help::after { content: ""; position: absolute; inset: 0; }
+.budget-help:hover::after { background: #1737650b; }
+.budget-help:focus-visible { outline: none; }
+.budget-help:focus-visible::after { outline: 3px solid #4964d3; outline-offset: -3px; }
+.budget-info { padding: 26px; }
+.budget-info p { margin: 14px 0 20px; font-size: 1.09rem; line-height: 1.55; color: var(--ink); }
+.budget-info button { display: block; margin-left: auto; }

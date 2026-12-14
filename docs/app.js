@@ -278,20 +278,50 @@ function wellbeingBars(scores) {
   }).join('')}</div>`;
 }
 
+function showBudgetInfo(topic) {
+  const { kept, savings } = budgetHistory(state).at(-1);
+  const explanations = {
+    taxes: ['What are taxes?',
+      'Taxes are money people and businesses must pay to the government. For example, you pay GST when you buy many goods and services. Taxes and other sources bring in ' + coins(moneyIn) + ' each round.'],
+    costs: ['What must the government pay for?',
+      'The government pays for schools, the police and defence. It also maintains infrastructure, such as roads and bridges. In this game, these costs are fixed at ' + coins(mustPay) + ' each round.'],
+    reserves: ['What are reserves?',
+      'Reserves are savings the government keeps for future needs, such as urgent repairs. ' +
+      (kept ? 'You add ' + coins(kept) + ' to the reserves this round.' : 'You add nothing to the reserves this round.') +
+      ' The reserves now hold ' + coins(savings) + '.']
+  };
+  const [title, text] = explanations[topic];
+  const dialog = document.createElement('dialog');
+  dialog.className = 'panel reset-dialog budget-info';
+  dialog.setAttribute('aria-labelledby', 'info-title');
+  dialog.setAttribute('aria-describedby', 'info-copy');
+  dialog.innerHTML = `<form method="dialog"><h2 id="info-title">${title}</h2>
+    <p id="info-copy">${text}</p><button class="button primary" autofocus>Close</button></form>`;
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function budgetPage() {
   const result = budgetHistory(state).at(-1);
   const { start, spent, kept, savings, fromSavings, fromAllowance } = result;
   const steps = [
-    ['Money in', `+${moneyIn}`],
-    ['Must pay', `−${mustPay}`],
+    ['Money in', `+${moneyIn}`, 'taxes'],
+    ['Must pay', `−${mustPay}`, 'costs'],
     ['Your choices', `−${spent}`]
   ];
   if (fromAllowance > 0) steps.push(['Repair bill', `−${fromAllowance}`]);
-  steps.push(['Saved this round', kept]);
+  steps.push(['Saved this round', kept, 'reserves']);
   return frame(`<p class="light-kicker">${roundTitle()}</p>${heading('Your budget after four years')}
-    <dl class="budget-strip" aria-label="Budget breakdown">${steps.map(([label, value]) =>
-      `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
-    <p class="budget-caption">Money comes from taxes and other sources. Must-pay costs include schools, defence and roads.</p>
+    <dl class="budget-strip" aria-label="Budget breakdown">${steps.map(([label, value, topic]) =>
+      `<div><dt>${topic ? `<button class="budget-help" type="button" data-action="budget-info" data-topic="${topic}" aria-haspopup="dialog">${label}<span aria-hidden="true">i</span></button>` : label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    <p class="budget-caption">Select a card marked ⓘ to learn more.</p>
     <p class="savings-total"><strong>${coins(savings)} saved in total</strong>
       <span>${start} at the start${fromSavings ? ` − ${fromSavings} for repairs` : ''} + ${kept} saved this round</span></p>
     <h2>Wellbeing across rounds</h2>
@@ -434,6 +464,7 @@ document.addEventListener('click', event => {
   const index = Number(control.dataset.index);
 
   switch (action) {
+    case 'budget-info': showBudgetInfo(control.dataset.topic); return;
     case 'import-save':
       if (previousGame) {
         state = previousGame;
