@@ -227,12 +227,13 @@ test('the Year 20 newspaper uses actual choices, follow-ups and the real repair 
   const edition = makeEdition(history);
   assert.equal(edition.length, 4);
   const jobs = edition.find(item => item.name === 'Jobs');
-  assert.match(jobs.headline, /Mum takes longer training/);
-  assert.match(jobs.lead, /full help \(6 coins\).*Adam’s mum/);
-  assert.match(jobs.detail, /difficult customer cases/);
-  const savings = edition.find(item => item.name === 'Savings');
-  assert.match(savings.lead, /2 coins from savings and 2 coins from that round’s budget/);
-  assert.match(savings.detail, /reduced some planned help/);
+  assert.equal(jobs.label, '18 coins');
+  assert.match(jobs.detail, /Childcare and longer courses/);
+  assert.match(jobs.finalReport, /long shifts/);
+  assert.doesNotMatch(JSON.stringify(edition), /Adam|Mum|Aisha|Fei|Ravi|Uncle|Aunty|Mira|Grandpa/);
+  const savings = edition.find(item => item.name === 'Reserves');
+  assert.match(savings.lead, /2 coins from reserves and 2 coins from that round’s budget/);
+  assert.match(savings.detail, /cut planned spending on health/);
   assert.doesNotMatch(JSON.stringify(edition), /birth rate|loan from other countries/i);
   assert.deepEqual([7, 8, 13, 14].map(wellbeingTier), [0, 1, 1, 2]);
 });
@@ -256,4 +257,29 @@ test('an earlier solo save keeps its stage, spending and cuts when restored unde
   assert.equal(restore('bad JSON'), null);
   assert.equal(restore(JSON.stringify({ stage: 'story', rounds: [{ plan: null, cut: null }] })), null);
   assert.equal(restore(JSON.stringify({ stage: 'scenario', rounds: [{ plans: [], cuts: [] }] })), null);
+});
+
+test('the paper reports national effects for every affordable budget, without naming the cast', () => {
+  for (const levels of allPlans) {
+    const state = newGame();
+    for (let n=0; n<5; n++) {
+      choose(state, levels);
+      if(n===2) {
+        paySurprise(state);
+        if(state.stage==='adjust') assert.ok(lockCut(state, selection([0,0,0])));
+      }
+      review(state);
+      if(n<4) nextRound(state);
+    }
+    const ledger = budgetHistory(state);
+    const paper = makeEdition(ledger);
+    const copy = JSON.stringify(paper);
+    for(const round of rounds) for(const actor of round.cast) assert.ok(!copy.includes(actor.name), actor.name);
+    for(const [i,name] of ['Health','Jobs','Families'].entries()) {
+      const story = paper.find(item=>item.name===name);
+      assert.equal(story.tier,wellbeingTier(ledger.at(-1).scores[i]));
+      assert.equal(story.label, ledger.reduce((sum,r)=>sum+prices[r.final.levels[i]],0)+' coins');
+      assert.ok(story.finalReport && story.detail && story.headline);
+    }
+  }
 });

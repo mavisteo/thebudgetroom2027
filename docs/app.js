@@ -5,8 +5,8 @@ import {
   finishGame, restore
 } from './game.js?v=20261214';
 import { rounds } from './scenarios.js';
-import { resultCards, followUpCards } from './outcomes.js';
-import { makeEdition } from './news.js';
+import { resultCards } from './outcomes.js';
+import { makeEdition } from './news.js?v=national-1';
 import { teacherGuide, coinMat, roundPrompts, reflectionQuestions } from './guide.js?v=20261214';
 
 const main = document.querySelector('#main');
@@ -388,7 +388,8 @@ function newspaper() {
         <div class="edition-line"><span>Your budget edition</span><span>Year ${year}</span><span>Fictional game edition</span></div>
       </header>
       <div class="newspaper-columns">${article(lead, true)}<div class="news-side">${articles.map(item => article(item)).join('')}</div></div>
-      <section class="followups"><h2>From your final budget</h2>${followUpCards(history.at(-1))}</section>
+      <section class="followups"><h2>How Singapore coped with the heat in the final round</h2>
+        <ul class="followup-list">${needs.map(need => `<li class="tone-${need.id}"><strong>${need.name}</strong><p>${[lead, ...articles].find(story => story.name === need.name).finalReport}</p></li>`).join('')}</ul></section>
     </section>`;
   return `<div class="wrap newspaper-wrap"><div class="news-toolbar">${link('Review your five choices', 'history')}</div>
     ${showPaper}
