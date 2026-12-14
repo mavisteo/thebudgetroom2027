@@ -3,11 +3,11 @@ import {
   yearsFor, yearsPerRound, roundCount, surprise, indexOfRound, currentRound, planCost, tradeoffSentence,
   newGame, pastSavings, budgetHistory, budgetRules, startPlan, lockPlan, paySurprise, lockCut, nextRound,
   finishGame, restore
-} from './game.js';
+} from './game.js?v=20261214';
 import { rounds } from './scenarios.js';
 import { resultCards, followUpCards } from './outcomes.js';
 import { makeEdition } from './news.js';
-import { teacherGuide, coinMat, roundPrompts, reflectionQuestions } from './guide.js';
+import { teacherGuide, coinMat, roundPrompts, reflectionQuestions } from './guide.js?v=20261214';
 
 const main = document.querySelector('#main');
 const pages = ['rules', 'practice', 'play', 'history', 'guide', 'mat'];
