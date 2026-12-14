@@ -1,4 +1,4 @@
-import { needs, prices, reservesTier, wellbeingTier } from './game.js?v=20261214';
+import { needs, prices, reservesTier, wellbeingTier } from './game.js?v=reserves-1';
 
 const coins = n => n + (n === 1 ? ' coin' : ' coins');
 const headlines = [
@@ -63,6 +63,8 @@ export function makeEdition(history) {
     detail: cuts.length ? 'To pay for repairs, the government cut planned spending on ' + cuts.map(n=>n.name.toLowerCase()).join(' and ') + '.'
       : 'The government kept all the support it planned for that round.'
   };
+  const drawn = history.reduce((sum, entry) => sum + entry.drawn, 0);
+  if (drawn) reserves.detail += ` Across five budgets, the government used ${coins(drawn)} from reserves for health, jobs or family support.`;
   const stories = needs.map(({name}, i) => {
     const amounts = history.map(entry => prices[entry.final.levels[i]]);
     const total = amounts.reduce((a,b) => a+b, 0);

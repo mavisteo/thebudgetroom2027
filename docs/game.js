@@ -1,4 +1,4 @@
-import { resolveRound } from './scenarios.js';
+import { resolveRound } from './scenarios.js?v=reserves-1';
 
 export const storageKey = 'budget-room.student.v4';
 export const previousStorageKey = 'budget-room.student.v3';
@@ -54,7 +54,7 @@ function billFor(index, start) {
   const bill = index === surprise.round ? surprise.cost : 0;
   const fromSavings = Math.min(start, bill);
   const fromAllowance = bill - fromSavings;
-  return { fromSavings, fromAllowance, limit: allowance - fromAllowance };
+  return { fromSavings, fromAllowance, limit: allowance + start - bill };
 }
 
 export function budgetHistory(state, through = indexOfRound(state)) {
@@ -67,12 +67,13 @@ export function budgetHistory(state, through = indexOfRound(state)) {
     const final = round.cut ?? round.plan;
     const spent = planCost(final.levels);
     if (spent > rules.limit) break;
-    const kept = rules.limit - spent;
+    const kept = Math.max(0, allowance - rules.fromAllowance - spent);
+    const drawn = Math.max(0, spent - (allowance - rules.fromAllowance));
     const start = savings;
-    savings = start - rules.fromSavings + kept;
+    savings = start - rules.fromSavings - drawn + kept;
     const outcomes = resolveRound(index, final.levels);
     scores = scores.map((score, i) => score + outcomes[i].delta);
-    history.push({ index, initial: round.plan, final, spent, kept, start, savings, scores, outcomes, ...rules });
+    history.push({ index, initial: round.plan, final, spent, kept, drawn, start, savings, scores, outcomes, ...rules });
   }
   return history;
 }
@@ -101,7 +102,7 @@ export function startPlan(state) {
 }
 
 export function lockPlan(state, input) {
-  if (state.stage !== 'plan' || !validPlan(input, allowance)) return false;
+  if (state.stage !== 'plan' || !validPlan(input, allowance + pastSavings(state))) return false;
   currentRound(state).plan = copyPlan(input);
   state.stage = indexOfRound(state) === surprise.round ? 'shock' : 'story';
   return true;
@@ -149,8 +150,9 @@ export function restore(serialized) {
         if (round.plan !== null || round.cut !== null) return null;
         continue;
       }
-      if (!validPlan(round.plan, allowance)) return null;
-      const { limit } = billFor(index, budgetHistory(state, index - 1).at(-1)?.savings ?? openingSavings);
+      const start = budgetHistory(state, index - 1).at(-1)?.savings ?? openingSavings;
+      if (!validPlan(round.plan, allowance + start)) return null;
+      const { limit } = billFor(index, start);
       const short = planCost(round.plan.levels) > limit;
       const beforeCut = isCurrent && ['shock', 'adjust'].includes(state.stage);
       if (round.cut !== null && (beforeCut || !short || !validCut(round.cut, round.plan, limit))) return null;

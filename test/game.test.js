@@ -25,7 +25,7 @@ const changeByLevel = [
 ];
 const linkedChanges = {
   '0,0': [-4, -4], '0,1': [-3, -1], '0,2': [-2, 2], '1,0': [-2, -3],
-  '1,1': [1, 1], '1,2': [2, 3], '2,0': [-1, -2], '2,1': [3, 2]
+  '1,1': [1, 1], '1,2': [2, 3], '2,0': [-1, -2], '2,1': [3, 2], '2,2': [4, 3]
 };
 const directions = delta => delta > 0 ? 'Improves' : delta < 0 ? 'Worsens' : 'Holds steady';
 const wordCount = text => text.match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
@@ -69,7 +69,7 @@ function assertRevealedResults(state, levels) {
   assert.deepEqual(entry.outcomes.map(outcome => outcome.delta), changes);
   assert.deepEqual(entry.scores, baseline.map((score, i) => score + changes[i]));
   assert.equal(entry.spent, planCost(levels));
-  assert.equal(entry.savings, entry.start - entry.fromSavings + entry.limit - entry.spent);
+  assert.equal(entry.savings, entry.limit - entry.spent);
 
   const cards = [...resultCards(entry).matchAll(/<article[^>]*>([\s\S]+?)<\/article>/g)];
   const followups = followUpCards(entry);
@@ -120,7 +120,7 @@ test('exactly 17 allocations are affordable and no typing is required', () => {
   assert.equal(state.stage, 'story');
 });
 
-test('all 85 affordable round allocations render three short results, the approved scores and matching follow-ups', () => {
+test('85 base-budget round allocations render three short results, the approved scores and matching follow-ups', () => {
   let verified = 0;
   for (const index of rounds.keys()) {
     for (const levels of allPlans) {
@@ -282,4 +282,54 @@ test('the paper reports national effects for every affordable budget, without na
       assert.ok(story.finalReport && story.detail && story.headline);
     }
   }
+});
+
+test('saved coins pay only for spending above the new allowance and survive reload', () => {
+  const state = gameAt(1);
+  assert.equal(pastSavings(state), 4);
+  startPlan(state);
+  assert.equal(lockPlan(state,selection([2,2,1])),false);
+  assert.ok(lockPlan(state,selection([2,2,0])));
+  const entry = budgetHistory(restore(JSON.stringify(state))).at(-1);
+  assert.deepEqual([entry.spent, entry.drawn, entry.kept, entry.savings],[12,2,0,2]);
+});
+
+test('all reachable balances, higher spending plans and repair cuts reconcile', () => {
+  const plans = [];
+  for (const a of prices.keys()) for (const b of prices.keys()) for (const c of prices.keys()) plans.push([a,b,c]);
+  let states = new Map([[0,newGame()]]);
+  let count=0, cuts=0;
+  for(let round=0;round<5;round++){
+    const next = new Map();
+    for (const [balance, saved] of states) for (const plan of plans) {
+      const state = structuredClone(saved);
+      startPlan(state);
+      const cost = planCost(plan);
+      const available = balance + 10;
+      assert.equal(lockPlan(state,selection(plan)),cost<=available);
+      if(cost>available) continue;
+      count++;
+      const after = available - (round===2 ? 4 : 0);
+      if(round===2) paySurprise(state);
+      assert.equal(state.stage,cost>after?'adjust':'story');
+      for(const revised of cost>after ? plans : [plan]){
+        const trial = restore(JSON.stringify(state));
+        assert.ok(trial);
+        if(cost>after){
+          const legal=planCost(revised)<=after && revised.every((x,i)=>x<=plan[i]);
+          assert.equal(lockCut(trial,selection(revised)),legal);
+          if(!legal)continue;
+          cuts++;
+        }
+        const entry=assertRevealedResults(restore(JSON.stringify(trial)),revised);
+        assert.equal(entry.savings,after-planCost(revised));
+        assert.equal(entry.savings,balance-entry.fromSavings-entry.drawn+entry.kept);
+        assert.ok(entry.drawn>=0 && entry.kept>=0 && entry.drawn*entry.kept===0);
+        if(round===4) assert.equal(makeEdition(budgetHistory(trial)).length,4);
+        else if(!next.has(entry.savings)){review(trial);nextRound(trial);next.set(entry.savings,trial);}
+      }
+    }
+    states=next;
+  }
+  console.log({count,cuts});
 });

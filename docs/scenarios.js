@@ -163,8 +163,12 @@ function linked(level, government, detail) {
   return result(delta, government[level], person, sacrifice, reason, later);
 }
 
-// Keys are Jobs and Families levels, in that order. Two full choices cost 12 coins.
+// Keys are Jobs and Families levels, in that order. Full funding for both requires reserves.
 const aiOutcomes = {
+  '2,2': [
+    [4, 'Mum completes longer training and keeps her usual shifts.', 'Two evenings together during training.', 'Care makes training possible.', 'Adam’s mum handles complex orders and keeps her regular hours.'],
+    [3, 'Three pickups let Mum train and take extra shifts.', 'Some weekday dinners together.', 'Care covers class and work.', 'Adam’s brother has care three afternoons a week. Mum can plan her shifts.']
+  ],
   '0,0': [
     [-4, 'AI takes over much of Mum’s work. She loses her job.', 'A replacement fridge for now.', 'Mum loses paid work.', 'Adam’s mum is looking for work she can do around pickup.'],
     [-4, 'Mum collects her younger son. Her pay stops.', 'His swimming lessons.', 'No cover and lost pay strain plans.', 'Adam’s little brother still has no extra pickup cover. Swimming lessons stay on hold.']

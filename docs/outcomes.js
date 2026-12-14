@@ -1,5 +1,5 @@
-import { needs, prices } from './game.js';
-import { rounds } from './scenarios.js';
+import { needs, prices } from './game.js?v=reserves-1';
+import { rounds } from './scenarios.js?v=reserves-1';
 
 const levelNames = ['None', 'Some', 'Full'];
 
