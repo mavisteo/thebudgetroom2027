@@ -43,11 +43,11 @@ function validLine(line) {
 }
 
 function validPlan(input, limit) {
-  return input && validLevels(input.levels) && planCost(input.levels) <= limit && validLine(input.line);
+  return input && validLevels(input.levels) && planCost(input.levels) <= limit && (input.line === undefined || validLine(input.line));
 }
 
 function copyPlan(input) {
-  return { levels: [...input.levels], line: input.line.map(part => part.trim()) };
+  return { levels: [...input.levels], ...(input.line ? { line: input.line.map(part => part.trim()) } : {}) };
 }
 
 function billFor(index, start) {
@@ -95,6 +95,7 @@ function validCut(cut, initial, limit) {
 
 export function startPlan(state) {
   if (state.stage !== 'scenario') return false;
+  delete state.scene;
   state.stage = 'plan';
   return true;
 }

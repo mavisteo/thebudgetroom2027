@@ -11,7 +11,7 @@ import { teacherGuide, coinMat, roundPrompts, reflectionQuestions } from './guid
 
 const main = document.querySelector('#main');
 const pages = ['rules', 'practice', 'play', 'history', 'guide', 'mat'];
-const practiceItems = [['Snack', 3], ['Drink', 2], ['Gift for a friend', 6], ['Save for a game', 5]];
+const practiceItems = [['Snack', 3], ['Milo', 2], ['Movie with friends', 6], ['Groceries for mum', 5]];
 const practiceChoices = new Set();
 const drafts = new Map();
 let storageIssue = false;
@@ -104,7 +104,7 @@ function rules() {
       <ol class="rules-list">
         <li>Play on your own. Read a new problem in each of the five four-year rounds.</li>
         <li>You have ${allowance} coins to share across health, jobs and families. Choose how much to give each one.</li>
-        <li>Record what you chose, what you gave up and why.</li>
+        <li>Think about who gets help and what others give up.</li>
         <li>Read your stories, then check your budget. Keep unused coins as savings. After round five, read your newspaper.</li>
       </ol>
       <dl class="terms">
@@ -149,18 +149,40 @@ function play() {
 function scenarioPage() {
   const { title, context, question, history: background, sources, cast } = scenario();
   const previous = budgetHistory(state, indexOfRound(state) - 1).at(-1);
-  return frame(`<p class="light-kicker">${roundTitle()}</p>
-    ${heading(title)}
-    <p class="scenario-copy">${context}</p>
-    <ul class="cast-list" aria-label="People in this round">${cast.map(({ name, problem }, i) =>
-      `<li class="tone-${needs[i].id}"><strong><span aria-hidden="true">${needs[i].icon}</span> ${needs[i].name} · ${name}</strong><p>${problem}</p></li>`).join('')}</ul>
-    <p class="scenario-question">${question}</p>
-    ${previous ? `<section class="followups"><h2>From your last budget</h2>${followUpCards(previous)}</section>` : ''}
-    <details class="detail-box"><summary>What happened in Singapore?</summary>
+  const scenes = [
+    ...(previous ? previous.outcomes.map((result, i) => ({
+      label: 'From your last budget · ' + needs[i].name,
+      title: rounds[previous.index].cast[i].name,
+      copy: result.later
+    })) : []),
+    { label: 'The situation', title, copy: context },
+    ...cast.map(({name, problem}, i) => ({
+      label: needs[i].icon + '  ' + needs[i].name, title: name, copy: problem
+    })),
+    { label: 'Your decision', title: question, copy: 'You have 10 coins. Full help for everyone costs 18.' }
+  ];
+  const step = Math.min(scenes.length - 1, Math.max(0, Number.isInteger(state.scene) ? state.scene : 0));
+  const scene = scenes[step];
+  const last = step === scenes.length - 1;
+  return `<section class="wrap cinema">
+    <div class="scene-still" style="--pan:${Math.round(100 * step / (scenes.length - 1))}%">
+      <div class="scene-meta"><span>${roundTitle()}</span><span>${step + 1} of ${scenes.length}</span></div>
+      <div class="scene-copy">
+        <p class="scene-label">${scene.label}</p>
+        ${heading(scene.title)}
+        <p class="scene-text">${scene.copy}</p>
+      </div>
+      <div class="scene-track" aria-hidden="true">${scenes.map((_, i) => `<i class="${i <= step ? 'seen' : ''}"></i>`).join('')}</div>
+    </div>
+    <div class="scene-actions">
+      ${step ? button('Back', 'scene-back', 'secondary') : ''}
+      ${last ? button('Open the budget choices', 'start-plan') : button('Next', 'scene-next')}
+    </div>
+    ${last ? `<details class="detail-box"><summary>What happened in Singapore?</summary>
       <p>${background}</p><p class="source-links">${sources.map(([label, url]) =>
         `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`).join('')}</p>
-    </details>
-    ${bottom(button('Open the budget choices', 'start-plan'))}`);
+    </details>` : ''}
+  </section>`;
 }
 
 function draftForRound() {
@@ -169,8 +191,7 @@ function draftForRound() {
   if (!drafts.has(key)) {
     const prior = currentRound(state).plan;
     drafts.set(key, {
-      levels: prior ? [...prior.levels] : [0, 0, 0],
-      line: ['', '', '']
+      levels: prior ? [...prior.levels] : [0, 0, 0]
     });
   }
   return drafts.get(key);
@@ -190,14 +211,12 @@ function moneyBanner(left, note) {
 
 function decision() {
   const adjusting = state.stage === 'adjust';
-  const { levels, line } = draftForRound();
+  const { levels } = draftForRound();
   const pricesAfterBill = budgetRules(state);
   const limit = adjusting ? pricesAfterBill.limit : allowance;
   const left = limit - planCost(levels);
   const current = scenario();
   const introduced = adjusting ? `<p class="alert-panel">You need ${coins(pricesAfterBill.fromAllowance)} from this round for the repair. Give less help in at least one area to fit the smaller budget.</p>` : '';
-  const labels = ['I’m choosing', 'so I’m giving up', 'because'];
-  const placeholders = ['more clinic appointments', 'extra help with bills', 'the clinic queue is long'];
   return frame(`<p class="light-kicker">${roundTitle()}</p>
     ${heading(adjusting ? 'Make room for the bill' : 'Share your coins')}
     <form data-form="plan" data-limit="${limit}">
@@ -221,13 +240,6 @@ function decision() {
             </button>`).join('')}</div>
         </fieldset>`).join('')}</div>
       <p class="allocation-note" id="allocation-note" role="status">${budgetMessage(left, adjusting)}</p>
-      <fieldset class="sentence">
-        <legend>Record your trade-off</legend>
-        <div>${labels.map((label, i) => `<label>${label}
-          <input name="line-${i}" data-line="${i}" maxlength="100" required value="${escape(line[i])}"
-            placeholder="e.g. ${placeholders[i]}">
-        </label>`).join('')}</div>
-      </fieldset>
       ${bottom(`<button class="button primary" id="lock-plan" ${left < 0 ? 'disabled' : ''}>${adjusting ? 'Lock the revised budget' : 'Lock my budget'}</button>`)}
     </form>`);
 }
@@ -292,7 +304,7 @@ function roundCard(outcome) {
   return `<article class="round-card">
     <p class="light-kicker">Round ${index + 1} · ${yearsFor(index)}</p>
     <h2>${rounds[index].title}</h2>
-    <p>${escape(tradeoffSentence(final.line))}</p>
+    <p>${final.line ? escape(tradeoffSentence(final.line)) : needs.map((need, i) => need.name + ' · ' + coins(prices[final.levels[i]])).join(' / ')}</p>
     <strong>${coins(savings)} saved in total</strong>
     ${wellbeingBars(scores)}
   </article>`;
@@ -446,6 +458,13 @@ document.addEventListener('click', event => {
     case 'print': window.print(); return;
     case 'reset': resetDialog(); return;
     case 'allocate': allocate(control); return;
+    case 'scene-next':
+    case 'scene-back':
+      if (state.stage === 'scenario') {
+        state.scene = (Number.isInteger(state.scene) ? state.scene : 0) + (action === 'scene-next' ? 1 : -1);
+        commit();
+      }
+      return;
     case 'start-plan': if (startPlan(state)) commit(); return;
     case 'pay-surprise': if (paySurprise(state)) commit(); return;
     case 'advance': if (nextRound(state)) commit(); return;
@@ -459,26 +478,11 @@ document.addEventListener('click', event => {
   }
 });
 
-document.addEventListener('input', event => {
-  const input = event.target;
-  if (input.dataset.line !== undefined) {
-    input.setCustomValidity('');
-    draftForRound().line[Number(input.dataset.line)] = input.value;
-  }
-});
-
 document.addEventListener('submit', event => {
   const form = event.target;
   if (form.dataset.form !== 'plan') return;
   event.preventDefault();
   const input = draftForRound();
-  const blank = input.line.findIndex(part => !part.trim());
-  if (blank !== -1) {
-    const field = form.elements.namedItem(`line-${blank}`);
-    field.setCustomValidity('Complete this part of the sentence.');
-    field.reportValidity();
-    return;
-  }
   if (state.stage === 'adjust' ? lockCut(state, input) : lockPlan(state, input)) commit();
 });
 

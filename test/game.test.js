@@ -9,7 +9,7 @@ import { rounds, resolveRound } from '../docs/scenarios.js';
 import { resultCards, followUpCards } from '../docs/outcomes.js';
 import { makeEdition } from '../docs/news.js';
 
-const selection = (levels, line = ['clinic appointments', 'household help', 'the queues are long']) => ({ levels, line });
+const selection = (levels, line) => (line ? { levels, line } : { levels });
 const allPlans = [];
 for (const health of prices.keys()) for (const jobs of prices.keys()) for (const families of prices.keys()) {
   const levels = [health, jobs, families];
@@ -106,7 +106,7 @@ test('five four-year rounds span twenty years and start with one player', () => 
   }
 });
 
-test('exactly 17 allocations are affordable and a complete trade-off is required', () => {
+test('exactly 17 allocations are affordable and no typing is required', () => {
   assert.equal(moneyIn - mustPay, allowance);
   assert.deepEqual(prices, [0, 3, 6]);
   assert.equal(allPlans.length, 17);
@@ -242,7 +242,7 @@ test('an earlier solo save keeps its stage, spending and cuts when restored unde
   const oldSave = {
     stage: 'budget',
     rounds: [
-      { plan: selection([2, 1, 0]), cut: null },
+      { plan: selection([2, 1, 0], ["clinics", "extra help with bills", "queues are long"]), cut: null },
       { plan: selection([0, 2, 1]), cut: null },
       { plan: selection([1, 1, 1]), cut: selection([1, 1, 0]) }
     ]
